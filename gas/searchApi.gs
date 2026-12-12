@@ -2,13 +2,13 @@
  * searchApi.gs
  * 公開 RPC adbSearchStaff（サーバー側の検索）・adbGetSearchRemaining（残りの確認。コンソール用）と、利用者ごとの閲覧上限。
  * 名簿の全件をブラウザへ渡す口は無い。1 回の検索で返すのは番号の小さい順に最大 50 人で、
- * 返した人の番号を重複なしで数え、300 人に達したら（または検索 300 回に達したら）名簿のキャッシュが有効な間は検索できない。
- * これとは別に、日（日本時間の 0 時区切り）・月（暦の月）ごとの累計人数にも上限がある（1 日 300 人・1 か月 2,000 人）。
+ * 返した人の番号を重複なしで数え、500 人に達したら（または検索 300 回に達したら）名簿のキャッシュが有効な間は検索できない。
+ * これとは別に、日（日本時間の 0 時区切り）・月（暦の月）ごとの累計人数にも上限がある（1 日 500 人・1 か月 2,000 人）。
  *
  * 利用者ごとの状態は UserProperties（追い出されない）の addressDB.searchQuota.v1:
  *   { windowEnd, gen, nums, carried, calls, lockedUntil }（時刻はミリ秒）
  *   windowEnd = 名簿キャッシュの失効時刻。gen = 数えた番号の名簿の世代。nums = その gen で返した番号。carried = 前の gen で数えた人数。
- *   UserProperties の 1 値は 9KB まで。nums は最大 約 350 個なので、名簿が 10 万人を超えない限り収まる。
+ *   UserProperties の 1 値は 9KB まで。nums は最大 約 550 個なので、名簿が 10 万人を超えない限り収まる。
  *
  * 日・月の累計は別のキー addressDB.searchQuotaPeriod.v1: { day: "yyyy-MM-dd", dayPeople, month: "yyyy-MM", monthPeople }
  *   窓の状態と違い、窓が切れても読み捨てない。日・月が変わった分だけ 0 に戻す。
@@ -16,9 +16,9 @@
  */
 
 var ADB_SEARCH_MAX_ROWS = 50;       // 1 回の検索で返す人数
-var ADB_SEARCH_MAX_PEOPLE = 300;    // キャッシュの有効な間に返せる人数（重複なし）。達したらその窓の間は止める
+var ADB_SEARCH_MAX_PEOPLE = 500;    // キャッシュの有効な間に返せる人数（重複なし）。達したらその窓の間は止める
 var ADB_SEARCH_MAX_CALLS = 300;     // キャッシュの有効な間の検索回数
-var ADB_SEARCH_DAY_MAX_PEOPLE = 300;    // 1 日（日本時間の 0 時区切り）に返せる人数の累計
+var ADB_SEARCH_DAY_MAX_PEOPLE = 500;    // 1 日（日本時間の 0 時区切り）に返せる人数の累計
 var ADB_SEARCH_MONTH_MAX_PEOPLE = 2000; // 1 か月（暦の月）に返せる人数の累計
 var ADB_SEARCH_PERIOD_PROPERTY = "addressDB.searchQuotaPeriod.v1";
 var ADB_JST_OFFSET_MS = 9 * 3600 * 1000; // ADB_TZ（Asia/Tokyo）は夏時間が無いので固定でよい
