@@ -10,9 +10,8 @@ export const MAX_FAVORITE_SEARCHES = 10;
 // 指定スプレッドシートのスクリプト（sheet/Code.gs の ADB_PUBLISH_DEFAULT_HOUR）と同じ値。
 export const DEFAULT_ADMIN_SCHEDULE_HOUR = 3;
 
-// 検索結果の1ページ表示件数。設定画面で 1〜100 の整数を自由入力（既定50件）。
+// 検索結果の1ページ表示件数の選択肢（設定画面のプルダウン。既定50件）。
 // サーバーが返す結果が最大 100 件なので、上限もそれに合わせる。
-export const MIN_PAGE_SIZE = 1;
-export const MAX_PAGE_SIZE = 100;
+export const PAGE_SIZE_OPTIONS = [10, 15, 20, 50, 100];
 
 export const DEFAULT_PAGE_SIZE = 50;

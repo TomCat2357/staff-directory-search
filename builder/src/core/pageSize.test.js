@@ -2,11 +2,11 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { parsePageSize, readStoredPageSize, writeStoredPageSize, PAGE_SIZE_STORAGE_KEY } from "./pageSize.js";
 
-test("表示件数: 1〜100 の整数だけ受け付ける", () => {
+test("表示件数: 選択肢（10・15・20・50・100）だけ受け付ける", () => {
   for (const [v, want] of [
-    ["1", 1], ["50", 50], ["100", 100], [" 30 ", 30], ["１２", 12], ["007", 7], [100, 100],
-    ["0", null], ["101", null], ["", null], ["  ", null], ["1.5", null], ["-1", null], ["1e2", null], ["abc", null], ["12a", null],
-    [0, null], [101, null], [1.5, null], [NaN, null], [undefined, null], [null, null],
+    ["10", 10], ["15", 15], ["20", 20], ["50", 50], ["100", 100], [15, 15],
+    ["1", null], ["30", null], ["0", null], ["101", null], ["", null], [" 20 ", null], ["1e1", null], ["20.0", null], ["abc", null],
+    [30, null], [10.5, null], [NaN, null], [undefined, null], [null, null],
   ]) assert.equal(parsePageSize(v), want, JSON.stringify(v));
 });
 
@@ -18,6 +18,8 @@ test("表示件数の保存: localStorage に覚え、無い・壊れた値・�
   assert.equal(data.get(PAGE_SIZE_STORAGE_KEY), "20");
   assert.equal(readStoredPageSize(storage), 20);
   data.set(PAGE_SIZE_STORAGE_KEY, "9999");
+  assert.equal(readStoredPageSize(storage), 50);
+  data.set(PAGE_SIZE_STORAGE_KEY, "30"); // 以前の版の自由入力の値
   assert.equal(readStoredPageSize(storage), 50);
   const broken = { getItem() { throw new Error("denied"); }, setItem() { throw new Error("denied"); } };
   assert.equal(readStoredPageSize(broken), 50);

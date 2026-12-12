@@ -1,8 +1,7 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { useStaffData } from "../../app/state/StaffDataProvider.jsx";
-import { MIN_PAGE_SIZE, MAX_PAGE_SIZE } from "../../core/constants.js";
-import { parsePageSize } from "../../core/pageSize.js";
+import { PAGE_SIZE_OPTIONS } from "../../core/constants.js";
 import { fetchSharedSheetStatus } from "../../services/gasClient.js";
 import { MIN_SEARCH_DELAY_MS, MAX_SEARCH_DELAY_MS, parseSearchDelay } from "../../core/searchDelay.js";
 import { describeUpdateSchedule } from "../../core/scheduleLabel.js";
@@ -14,9 +13,7 @@ export default function SettingsPage() {
   // 名簿の更新頻度（管理者が指定スプレッドシート側で設定した値）は、設定画面を開いたときに 1 回読む。
   // 取れなければ「取得できませんでした」（他の設定は使える）。
   const [sheetStatus, setSheetStatus] = useState({ phase: "checking", info: null });
-  // 表示件数の入力中の文字列（null のときは保存済みの値を表示）。
-  const [pageSizeDraft, setPageSizeDraft] = useState(null);
-  // 検索の遅延の入力中の文字列（同上）。
+  // 検索の遅延の入力中の文字列（null のときは保存済みの値を表示）。
   const [delayDraft, setDelayDraft] = useState(null);
   useEffect(() => {
     let cancelled = false;
@@ -31,17 +28,6 @@ export default function SettingsPage() {
   const handleSelectTheme = (id) => setTheme(applyTheme(id));
 
   const scheduleView = describeUpdateSchedule(sheetStatus.phase, sheetStatus.info);
-  const currentPageSize = pageSize;
-  const parsedPageSizeDraft = pageSizeDraft === null ? currentPageSize : parsePageSize(pageSizeDraft);
-  const pageSizeInvalid = parsedPageSizeDraft === null;
-
-  // 入力欄を離れたとき・Enter で確定する。不正な値なら保存せず、エラーを出したまま入力を残す。
-  const commitPageSize = () => {
-    if (pageSizeDraft === null || pageSizeInvalid) return;
-    if (parsedPageSizeDraft !== currentPageSize) setPageSize(parsedPageSizeDraft);
-    setPageSizeDraft(null);
-  };
-
   const parsedDelayDraft = delayDraft === null ? searchDelayMs : parseSearchDelay(delayDraft);
   const delayInvalid = parsedDelayDraft === null;
   const commitDelay = () => {
@@ -70,26 +56,18 @@ export default function SettingsPage() {
       <section style={{ marginBottom: 24 }}>
         <div style={{ fontWeight: 600, marginBottom: 8 }}>1ページの表示件数</div>
         <div className="adb-row">
-          <input
-            type="text"
-            inputMode="numeric"
+          <select
             className="adb-input"
             style={{ width: 120 }}
             aria-label="1ページの表示件数"
-            aria-invalid={pageSizeInvalid}
-            value={pageSizeDraft ?? String(currentPageSize)}
-            onChange={(e) => setPageSizeDraft(e.target.value)}
-            onBlur={commitPageSize}
-            onKeyDown={(e) => {
-              if (e.key === "Enter") commitPageSize();
-            }}
-          />
+            value={pageSize}
+            onChange={(e) => setPageSize(Number(e.target.value))}
+          >
+            {PAGE_SIZE_OPTIONS.map((n) => (
+              <option key={n} value={n}>{n}</option>
+            ))}
+          </select>
           <span>件</span>
-          {pageSizeInvalid && (
-            <span role="alert" style={{ color: "var(--adb-danger)" }}>
-              {MIN_PAGE_SIZE}〜{MAX_PAGE_SIZE} の整数で入力してください
-            </span>
-          )}
         </div>
       </section>
 
