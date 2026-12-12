@@ -35,7 +35,7 @@
 
 ### 端末に残すもの
 
-- localStorage だけ: 表示テーマ `AddressDB.theme`、表示件数 `AddressDB.pageSize`（10・15・20・50・100 から選ぶ、既定 50。以前の版の自由入力の値が選択肢に無ければ 50 に戻す）、検索の遅延 `AddressDB.searchDelayMs`（0〜5000 ミリ秒、既定 800）。どれも名簿のデータではありません。
+- localStorage だけ: 表示テーマ `AddressDB.theme`、表示件数 `AddressDB.pageSize`（10・15・20・50 から選ぶ、既定 50。1 回の検索で返るのが最大 50 人なので 100 は選べない。以前の版の値（自由入力の値・100）が選択肢に無ければ 50 に戻す）、検索の遅延 `AddressDB.searchDelayMs`（0〜5000 ミリ秒、既定 800）。どれも名簿のデータではありません。
 - 以前の版が残した IndexedDB（`AddressDB`。暗号化した名簿・設定値）は、起動時にデータベースごと削除します。localStorage の `AddressDB.memoryOnly`（メモリのみモード）・`AddressDB.noCacheMode` も削除します。表示件数の以前の設定は引き継ぎません。
 - 名簿を端末に置かなくなったので、端末の暗号化（鍵 `__ADB_KEK__`・鍵の交換・メモリのみモード）は撤去しました。以前の版の鍵（UserProperties の `addressDB.localKek.v1`）は使いません（残っていても害はありません）。
 
