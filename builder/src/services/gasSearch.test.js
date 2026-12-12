@@ -294,6 +294,22 @@ test("該当なしの検索は回数に数えず、状態も書かない。た�
   assert.deepEqual([r.ok, r.code, r.total], [false, "SEARCH_LIMIT", undefined]);
 });
 
+test("adbGetSearchRemaining（コンソール用）: 残りの人数・回数を返すだけで、数えず状態も書かない。窓が切れたら上限いっぱい", () => {
+  const rows = Array.from({ length: 300 }, (_, i) => person(i, { department: `課${Math.floor(i / 50)}` }));
+  const g = setup(rows);
+  const remaining = () => g.call("adbGetSearchRemaining");
+  assert.deepEqual(remaining(), { ok: true, people: 999, searches: 300 }, "未検索なら上限いっぱい");
+  assert.equal(g.env.userProps.has(QUOTA), false, "状態を書かない");
+  search(g, "所属:^課0$");
+  search(g, "所属:^課1$");
+  const before = g.env.userProps.get(QUOTA);
+  assert.deepEqual(remaining(), { ok: true, people: 899, searches: 298 });
+  assert.deepEqual(remaining(), { ok: true, ...left(g) }, "何度呼んでも数えない");
+  assert.equal(g.env.userProps.get(QUOTA), before);
+  g.env.timeShift += 21600 * 1000; // 窓の終わり（名簿キャッシュの失効）を過ぎる
+  assert.deepEqual(remaining(), { ok: true, people: 999, searches: 300 });
+});
+
 test("999 人: 超えた回は結果が返り、次から SEARCH_LIMIT（rows・total は返さない）。重複した人は数えない", () => {
   const rows = Array.from({ length: 3000 }, (_, i) => person(i, { department: `課${Math.floor(i / 50)}` }));
   const g = setup(rows);
@@ -511,7 +527,7 @@ test("公開関数の監査: 末尾 _ の無いグローバル関数は想定ど
     for (const m of src.matchAll(/^(?:var|let|const)\s+([A-Za-z0-9_$]+)\s*=\s*(?:function|\()/gm)) if (!m[1].endsWith("_")) pub.push(m[1]);
   }
   assert.deepEqual(sorted(pub), sorted([
-    "doGet", "adbSearchStaff", "adbGetSharedSheetInfo", "adbGetFavoriteSearches", "adbSaveFavoriteSearches", "adbSaveLastQuery", "adbDismissNotice",
+    "doGet", "adbSearchStaff", "adbGetSearchRemaining", "adbGetSharedSheetInfo", "adbGetFavoriteSearches", "adbSaveFavoriteSearches", "adbSaveLastQuery", "adbDismissNotice",
   ]));
   const g = loadGas({});
   for (const name of ["adbGetSharedSheetChunk", "adbGetKekRing", "adbBeginKekRotation", "adbCommitKekRotation"]) assert.equal(typeof g.context[name], "undefined", name);
