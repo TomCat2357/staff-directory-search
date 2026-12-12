@@ -60,6 +60,7 @@ test("従来の構文: 空白は AND、or は OR、列指定、括弧。空の�
   assert.deepEqual(emails(g, "TEL:011-3"), [E3]);
   assert.deepEqual(emails(g, "ＳＯＵＭＵ OR 総務"), [E1, E3], "全角英字・OR の大文字");
   assert.deepEqual(emails(g, "不明な列:総務"), [], "未知の別名は全列対象の値として扱う");
+  assert.deepEqual(emails(g, "氏名:田中\\s太郎"), [E4], "スペースを挟む文字列は \\s で探せる（説明文の例）");
 });
 
 test("括弧は語にくっついていてもグループ化。対応の無い括弧は検索語（値）の一部", () => {
