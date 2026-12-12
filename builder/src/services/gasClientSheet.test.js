@@ -28,7 +28,7 @@ function installRun(handlers) {
 afterEach(() => { delete globalThis.google; delete globalThis.window; });
 
 test("検索: adbSearchStaff へ { query } を送り、応答をそのまま返す", async () => {
-  const reply = { ok: true, total: 120, rows: [{ name: "田中 太郎", email: "s1@city.example.jp" }], remaining: { people: 998, searches: 299 }, updatedAt: "U1" };
+  const reply = { ok: true, total: 120, rows: [{ name: "田中 太郎", email: "s1@city.example.jp" }], updatedAt: "U1" };
   const calls = installRun({ adbSearchStaff: () => reply });
   assert.deepEqual(await searchStaff("田中"), reply);
   assert.deepEqual(calls, [["adbSearchStaff", { query: "田中" }]]);

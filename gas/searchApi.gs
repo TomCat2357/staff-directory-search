@@ -32,15 +32,8 @@ function AdbSearchQuotaParse_(raw, now) {
   };
 }
 
-function AdbSearchRemaining_(q) {
-  return {
-    people: Math.max(0, ADB_SEARCH_MAX_PEOPLE - (q ? q.carried + q.nums.length : 0)),
-    searches: Math.max(0, ADB_SEARCH_MAX_CALLS - (q ? q.calls : 0))
-  };
-}
-
 /**
- * 今回返す番号 nums を数えて状態に書き、その後の残りを返す（nums が空 = 該当なしは数えない）。「記録してから返す」ため、呼び出し側は成功してから行を返すこと。
+ * 今回返す番号 nums を数えて状態に書く（nums が空 = 該当なしは数えない）。残りはブラウザへ返さない。「記録してから返す」ため、呼び出し側は成功してから行を返すこと。
  * 拒否（SEARCH_LIMIT）・ロックが取れない（TEMPORARY_ERROR）・書き込みの失敗は例外。
  */
 function AdbSearchRecord_(meta, nums) {
@@ -55,7 +48,7 @@ function AdbSearchRecord_(meta, nums) {
       throw AdbError_("SEARCH_LIMIT", "検索の上限に達しました。" + Utilities.formatDate(new Date(q.lockedUntil), ADB_TZ, "HH:mm") + " まで検索できません");
     }
     // 該当なしは回数に数えず、状態も書かない（上限中の拒否は上で済ませてある。0 件かどうかを上限中に知られないため）
-    if (!nums.length) return AdbSearchRemaining_(q);
+    if (!nums.length) return;
     if (!q) {
       q = { windowEnd: meta.expireAt, gen: meta.gen, nums: [], carried: 0, calls: 0, lockedUntil: 0 };
     } else if (q.gen !== meta.gen) {
@@ -69,7 +62,6 @@ function AdbSearchRecord_(meta, nums) {
     // 超えた回・300 回目の結果は返し、その後の検索を窓の終わりまで拒否する。
     if (q.carried + q.nums.length > ADB_SEARCH_MAX_PEOPLE || q.calls >= ADB_SEARCH_MAX_CALLS) q.lockedUntil = q.windowEnd;
     props.setProperty(ADB_SEARCH_QUOTA_PROPERTY, JSON.stringify(q));
-    return AdbSearchRemaining_(q);
   } finally {
     lock.releaseLock();
   }
@@ -78,7 +70,7 @@ function AdbSearchRecord_(meta, nums) {
 /**
  * 公開API: 職員を検索する。
  * @param {Object} payload { query: string }（UTF-8 で 4096 バイトまで）
- * @return {Object} { ok, total, rows, remaining: { people, searches }, updatedAt }
+ * @return {Object} { ok, total, rows, updatedAt }（残りの人数・回数は返さない）
  *   rows は番号の小さい順に最大 100 人の { name, email, email2, phone, department, title }。
  *   空の検索（値の無い検索語）は何も返さず、回数にも人数にも数えない。エラー時は rows も total も返さない。
  */
@@ -92,13 +84,12 @@ function adbSearchStaff(payload) {
     var roster = AdbRosterGet_(cfg);
     AdbRosterEnsureAccess_(cfg, roster);
     var tree = AdbParseSearchQuery_(query);
-    if (AdbSearchTreeIsEmpty_(tree)) { // 空の検索は検索せず、数えず、状態も書かない（今の残りを返すだけ）
-      var q = AdbSearchQuotaParse_(PropertiesService.getUserProperties().getProperty(ADB_SEARCH_QUOTA_PROPERTY), Date.now());
-      return { ok: true, total: 0, rows: [], remaining: AdbSearchRemaining_(q), updatedAt: roster.meta.updatedAt };
+    if (AdbSearchTreeIsEmpty_(tree)) { // 空の検索は検索せず、数えず、状態も書かない
+      return { ok: true, total: 0, rows: [], updatedAt: roster.meta.updatedAt };
     }
     var found = AdbSearchRoster_(roster.rows, tree, ADB_SEARCH_MAX_ROWS);
     var nums = found.hits.map(function(h) { return h.num; });
-    var remaining = AdbSearchRecord_(roster.meta, nums);
+    AdbSearchRecord_(roster.meta, nums);
     return {
       ok: true,
       total: found.total,
@@ -106,7 +97,6 @@ function adbSearchStaff(payload) {
         var r = h.row; // [name, family, given, email, email2, phone, department, title]
         return { name: r[0], email: r[3], email2: r[4], phone: r[5], department: r[6], title: r[7] };
       }),
-      remaining: remaining,
       updatedAt: roster.meta.updatedAt
     };
   });

@@ -37,7 +37,7 @@ export const MOCK_STAFF = [
 ];
 
 // shortcut: 開発用の単純な部分一致。本番の構文はサーバー（gas/searchEngine.gs）
-/** 開発環境用の検索。応答の形は adbSearchStaff と同じ（remaining は適当な固定値）。 */
+/** 開発環境用の検索。応答の形は adbSearchStaff と同じ。 */
 export async function mockSearchStaff(query) {
   await new Promise((resolve) => setTimeout(resolve, 300)); // 「検索中…」を目視確認できるようにする
   const words = String(query).toLowerCase().split(/\s+/).filter(Boolean);
@@ -45,5 +45,5 @@ export async function mockSearchStaff(query) {
     const text = [row.name, row.email, row.email2, row.phone, row.department, row.title].join(" ").toLowerCase();
     return words.every((w) => text.includes(w));
   });
-  return { ok: true, total: hits.length, rows: hits.slice(0, 100), remaining: { people: 999, searches: 300 }, updatedAt: "" };
+  return { ok: true, total: hits.length, rows: hits.slice(0, 100), updatedAt: "" };
 }

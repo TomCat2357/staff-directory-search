@@ -138,7 +138,7 @@ export const readNotice = () => {
 export const dismissNotice = (id) => fetchGasApi("adbDismissNotice", { id }, "お知らせの設定を保存できませんでした", { quiet: true });
 
 /**
- * 名簿をサーバーで検索する。応答は { ok, total, rows, remaining: { people, searches }, updatedAt }
+ * 名簿をサーバーで検索する。応答は { ok, total, rows, updatedAt }
  * （rows = サーバーが選んだ最大 100 件。上限・一時エラー等は code 付きの Error になる）。
  */
 export const searchStaff = (query) => fetchGasApi("adbSearchStaff", { query }, "検索できませんでした");
