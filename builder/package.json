@@ -1,0 +1,22 @@
+{
+  "name": "addressdb-builder",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test src/app/hooks/favoriteSync.test.js src/app/hooks/favoriteStore.test.js src/app/hooks/lastQuerySync.test.js src/app/hooks/latestRunner.test.js src/app/state/favoriteNoPersist.test.js src/app/legacyCleanup.test.js src/core/scheduleLabel.test.js src/core/iconUrl.test.js src/core/themes.test.js src/core/pageSize.test.js src/core/searchDelay.test.js src/services/gasSheetRead.test.js src/services/sheetScript.test.js src/services/gasClientSheet.test.js src/services/gasSearch.test.js src/services/gasDoGet.test.js src/services/notice.test.js",
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview"
+  },
+  "dependencies": {
+    "react": "^19.1.1",
+    "react-dom": "^19.1.1",
+    "react-router-dom": "^6.28.0"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-react": "^6.0.3",
+    "vite": "^8.1.4",
+    "vite-plugin-singlefile": "^2.3.3"
+  }
+}

@@ -1,0 +1,471 @@
+/**
+ * 職員情報検索アプリ 共通スタイル。
+ * 多テーマ機構は持たない、固定ライトテーマの単一シート。
+ *
+ * 利用可能なユーティリティクラス（他エージェントはここから選ぶ）:
+ *   .adb-app                 ルート要素（背景・文字色・最小高さ）
+ *   .adb-header              ページ上部のヘッダーバー（sticky）
+ *   .adb-btn                 標準ボタン
+ *   .adb-btn-primary         強調ボタン（.adb-btn と併用）
+ *   .adb-btn-sm              小さめボタン（.adb-btn と併用）
+ *   .adb-input               テキスト入力・select 共通スタイル
+ *   .adb-card                枠線付きカード（設定画面のセクション等）
+ *   .adb-row                 flex 横並び（gap 付き）
+ *   .adb-col                 flex 縦並び（gap 付き）
+ *   .adb-muted               補足文言用の薄い文字色
+ *   .adb-badge               小さな丸バッジ（件数・ステータス表示）
+ *   .adb-table               結果テーブル（ヘッダ固定・ホバー・罫線）
+ *   .adb-checkbox            チェックボックス（行選択用）
+ *   .adb-radio-group         ラジオボタン群のレイアウト（設定画面のスケジュール選択）
+ *   .adb-pagination          ページネーションのレイアウト
+ *   .adb-toolbar             結果表上部のツールバー（選択件数・操作ボタン列）
+ *   .adb-loading             初回ロード中のブロッキング表示
+ *   .adb-refresh-indicator   バックグラウンド更新中の控えめなバッジ
+ *   .adb-overlay             モーダルの背景オーバーレイ（body 直下に portal 描画）
+ *   .adb-dialog              モーダル本体パネル
+ *   .adb-dialog-header       モーダルのヘッダー（タイトル＋✕）
+ *   .adb-dialog-title        モーダルのタイトル
+ *   .adb-dialog-body         モーダルの本文
+ *   .adb-dialog-footer       モーダルのフッター（操作ボタン列）
+ *   .adb-dialog-close        モーダルの✕ボタン
+ *   .adb-notice-body         起動時のお知らせの本文（改行をそのまま出す）
+ *   .adb-notice-dontshow     起動時のお知らせの「今後表示しない」
+ */
+
+/* ---- リセット ---- */
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+}
+
+/* 画面の外側（スクロールの余白など）も地の色に揃える */
+html {
+  background: var(--adb-bg);
+}
+
+body {
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Hiragino Kaku Gothic ProN", "Yu Gothic",
+    "Meiryo", sans-serif;
+  color: var(--adb-text);
+  background: var(--adb-bg);
+  -webkit-font-smoothing: antialiased;
+}
+
+button,
+input,
+select,
+textarea {
+  font: inherit;
+  color: inherit;
+}
+
+button {
+  cursor: pointer;
+}
+
+button:disabled {
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+
+table {
+  border-collapse: collapse;
+}
+
+/* ---- カラー・寸法トークン ---- */
+:root {
+  /* Primary: 落ち着いた青 */
+  --adb-primary: #2563eb;
+  --adb-primary-hover: #1d4ed8;
+  --adb-primary-soft: #eff6ff;
+  --adb-primary-border: #bfdbfe;
+
+  /* Neutral grays */
+  --adb-text: #1f2937;
+  --adb-text-muted: #6b7280;
+  --adb-text-faint: #9ca3af;
+
+  --adb-bg: #f7f8fa;
+  --adb-surface: #ffffff;
+  --adb-surface-subtle: #f3f4f6;
+  --adb-border: #e5e7eb;
+  --adb-border-strong: #d1d5db;
+
+  --adb-danger: #dc2626;
+  --adb-danger-soft: #fef2f2;
+  --adb-success: #16a34a;
+  --adb-warning: #d97706;
+  --adb-warning-soft: #fffbeb;
+
+  --adb-radius-sm: 6px;
+  --adb-radius-md: 10px;
+  --adb-shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.06);
+  --adb-shadow-md: 0 4px 12px rgba(15, 23, 42, 0.08);
+
+  /* 濃い塗り（強調ボタン）の上の文字、リンクの文字 */
+  --adb-on-primary: #ffffff;
+  --adb-link: var(--adb-primary);
+
+  /* ヘッダー（テーマが上書きする。themes.css）。標準は従来どおり白地 + 下に罫線 */
+  --adb-header-bg: var(--adb-surface);
+  --adb-header-fg: var(--adb-text);
+  --adb-header-muted: var(--adb-text-muted);
+  --adb-header-title: inherit;
+  --adb-header-border: var(--adb-border);
+  --adb-header-shadow: none;
+  --adb-title-font: inherit;
+}
+
+a {
+  color: var(--adb-link);
+}
+
+/* ---- ルート・レイアウト ---- */
+.adb-app {
+  min-height: 100vh;
+  background: var(--adb-bg);
+  color: var(--adb-text);
+}
+
+.adb-header {
+  position: sticky;
+  top: 0;
+  z-index: 10;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 20px;
+  background: var(--adb-header-bg);
+  color: var(--adb-header-fg);
+  border-bottom: 1px solid var(--adb-header-border);
+  box-shadow: var(--adb-header-shadow);
+}
+
+.adb-header-title {
+  font-weight: 700;
+  font-size: 16px;
+  color: var(--adb-header-title);
+  font-family: var(--adb-title-font);
+  text-decoration: none;
+}
+
+.adb-header-muted {
+  color: var(--adb-header-muted);
+  font-size: 12px;
+}
+
+/* 設定画面: デザイン（テーマ）の選択肢 */
+.adb-theme-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 8px;
+}
+
+.adb-theme-option {
+  display: block;
+  padding: 8px;
+  text-align: left;
+  border-radius: var(--adb-radius-sm);
+  border: 1px solid var(--adb-border-strong);
+  background: var(--adb-surface);
+  color: var(--adb-text);
+  font-size: 13px;
+}
+
+.adb-theme-option[aria-checked="true"] {
+  border-color: var(--adb-primary);
+  box-shadow: 0 0 0 2px var(--adb-primary);
+  font-weight: 600;
+}
+
+.adb-theme-swatch {
+  display: block;
+  margin-bottom: 6px;
+  border-radius: 4px;
+  overflow: hidden;
+  border: 1px solid rgba(0, 0, 0, 0.15);
+}
+
+.adb-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.adb-col {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.adb-muted {
+  color: var(--adb-text-muted);
+  font-size: 13px;
+}
+
+/* ---- ボタン ---- */
+.adb-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 8px 14px;
+  border-radius: var(--adb-radius-sm);
+  border: 1px solid var(--adb-border-strong);
+  background: var(--adb-surface);
+  color: var(--adb-text);
+  font-size: 14px;
+  font-weight: 500;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+.adb-btn:hover:not(:disabled) {
+  background: var(--adb-surface-subtle);
+}
+
+.adb-btn-primary {
+  border-color: var(--adb-primary);
+  background: var(--adb-primary);
+  color: var(--adb-on-primary);
+}
+
+.adb-btn-primary:hover:not(:disabled) {
+  background: var(--adb-primary-hover);
+  border-color: var(--adb-primary-hover);
+}
+
+.adb-btn-sm {
+  padding: 4px 10px;
+  font-size: 12px;
+}
+
+/* ---- 入力 ---- */
+.adb-input {
+  padding: 8px 12px;
+  border-radius: var(--adb-radius-sm);
+  border: 1px solid var(--adb-border-strong);
+  background: var(--adb-surface);
+  font-size: 14px;
+  color: var(--adb-text);
+}
+
+.adb-input:focus {
+  outline: none;
+  border-color: var(--adb-primary);
+  box-shadow: 0 0 0 3px var(--adb-primary-soft);
+}
+
+.adb-checkbox {
+  width: 16px;
+  height: 16px;
+  accent-color: var(--adb-primary);
+}
+
+.adb-radio-group {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.adb-radio-group label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+}
+
+.adb-radio-group input[type="radio"] {
+  accent-color: var(--adb-primary);
+}
+
+/* ---- カード ---- */
+.adb-card {
+  background: var(--adb-surface);
+  border: 1px solid var(--adb-border);
+  border-radius: var(--adb-radius-md);
+  box-shadow: var(--adb-shadow-sm);
+  padding: 16px;
+}
+
+/* ---- バッジ ---- */
+.adb-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 10px;
+  border-radius: 999px;
+  background: var(--adb-primary-soft);
+  border: 1px solid var(--adb-primary-border);
+  color: var(--adb-primary);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+/* ---- テーブル ---- */
+.adb-table {
+  width: 100%;
+  background: var(--adb-surface);
+  border-radius: var(--adb-radius-md);
+  overflow: hidden;
+}
+
+.adb-table th,
+.adb-table td {
+  padding: 10px 14px;
+  text-align: left;
+  border-bottom: 1px solid var(--adb-border);
+  font-size: 14px;
+}
+
+.adb-table thead th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--adb-surface-subtle);
+  color: var(--adb-text-muted);
+  font-weight: 600;
+  font-size: 13px;
+  white-space: nowrap;
+}
+
+.adb-table tbody tr:hover {
+  background: var(--adb-surface-subtle);
+}
+
+/* ---- ツールバー・ページネーション ---- */
+.adb-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+}
+
+.adb-pagination {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 16px;
+  font-size: 13px;
+  color: var(--adb-text-muted);
+}
+
+/* ---- ローディング・更新インジケータ ---- */
+.adb-loading {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  min-height: 60vh;
+  color: var(--adb-text-muted);
+  font-size: 14px;
+}
+
+.adb-refresh-indicator {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: var(--adb-warning-soft);
+  border: 1px solid var(--adb-warning);
+  color: var(--adb-warning);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+/* ---- モーダル（OverlayDialog） ---- */
+.adb-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  background: rgba(15, 23, 42, 0.45);
+}
+
+.adb-dialog {
+  width: 100%;
+  max-width: 440px;
+  max-height: calc(100vh - 32px);
+  overflow: auto;
+  background: var(--adb-surface);
+  border: 1px solid var(--adb-border);
+  border-radius: var(--adb-radius-md);
+  box-shadow: var(--adb-shadow-md);
+  padding: 20px;
+}
+
+.adb-dialog-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 16px;
+}
+
+.adb-dialog-title {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.adb-dialog-body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  font-size: 14px;
+}
+
+.adb-dialog-footer {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 20px;
+}
+
+.adb-dialog-close {
+  border: none;
+  background: transparent;
+  color: var(--adb-text-muted);
+  font-size: 18px;
+  line-height: 1;
+  padding: 4px 8px;
+  border-radius: var(--adb-radius-sm);
+}
+
+.adb-dialog-close:hover {
+  background: var(--adb-surface-subtle);
+  color: var(--adb-text);
+}
+
+/* ---- 起動時のお知らせ（NoticeDialog） ---- */
+.adb-notice-body {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  line-height: 1.6;
+}
+
+.adb-notice-dontshow {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-right: auto;
+  font-size: 13px;
+  color: var(--adb-text-muted);
+  cursor: pointer;
+}

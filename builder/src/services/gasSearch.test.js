@@ -1,0 +1,473 @@
+// gas/searchEngine.gs・rosterCache.gs・searchApi.gs（サーバー側の検索）の検証。
+// 検索の構文は以前ブラウザにあった検索エンジン（searchEngine.test.js）と同じ挙動を保つ。名簿はスクリプトキャッシュに分けて覚える。
+import test from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import { loadGas, loadSheet, gasFile } from "./gasHarness.js";
+
+const URL = "https://docs.google.com/spreadsheets/d/abc123/edit";
+const UPDATED = "2026-04-01T00:00:10.000Z";
+const QUOTA = "addressDB.searchQuota.v1";
+const writer = loadSheet({});
+
+const person = (i, extra = {}) => ({
+  family: `氏${i}`, given: `名${i}`, name: `氏${i}　名${i}`, email: `s${i}@city.example.jp`, email2: "", department: "総務課", title: "", phone: `011-${i}`,
+  emails: [`s${i}@city.example.jp`], ...extra,
+});
+const gridOf = (rows) => {
+  const grid = writer.call("AdbSheetHeaderRows_", "2026-04-01 09:00:00").concat(writer.call("AdbStaffRowsToGrid_", rows));
+  grid[0][3] = UPDATED;
+  return grid;
+};
+const setup = (rows, init = {}) => {
+  const g = loadGas({ props: { ADB_SHARED_SHEET_URL: URL }, active: "user@city.example.jp", ...init });
+  g.env.ss.addSheet("職員情報", gridOf(rows));
+  return g;
+};
+const search = (g, query) => g.call("adbSearchStaff", { query });
+const emails = (g, query) => {
+  const r = search(g, query);
+  assert.equal(r.ok, true, JSON.stringify(r));
+  return r.rows.map((x) => x.email).sort();
+};
+const quota = (g) => JSON.parse(g.env.userProps.get(QUOTA));
+const metaOf = (g) => JSON.parse(g.env.cache.get([...g.env.cache.keys()].find((k) => k.startsWith("adb.rosterMeta.v1|"))));
+const chunkKeys = (g) => [...g.env.cache.keys()].filter((k) => k.startsWith("adb.roster.v1|"));
+const sorted = (a) => [...a].sort();
+
+// 以前の検索エンジンのテストと同じ名簿（メール 2 は emails の 2 件目から決まる）
+const OLD = [
+  { name: "伊藤 恵子", email: "s001@city.example.jp", email2: "ito.keiko@city.example.jp", phone: "011-1", department: "総務課", title: "係長" },
+  { name: "吉田 浩", email: "s002@city.example.jp", email2: "yoshida.hiroshi@city.example.jp", phone: "011-2", department: "企画課", title: "" },
+  { name: "小林 智子", email: "t003@city.example.jp", email2: "", phone: "011-3", department: "総務課", title: "課長" },
+  { name: "田中 太郎", email: "s004@city.example.jp", email2: "", phone: "011-4", department: "人事課", title: "" },
+].map((r) => ({ family: "", given: "", ...r, emails: [r.email, r.email2].filter(Boolean) }));
+const E1 = "s001@city.example.jp", E2 = "s002@city.example.jp", E3 = "t003@city.example.jp", E4 = "s004@city.example.jp";
+
+test("従来の構文: 空白は AND、or は OR、列指定、括弧。空の検索は検索しない", () => {
+  const g = setup(OLD);
+  assert.deepEqual(emails(g, "総務課"), [E1, E3]);
+  assert.deepEqual(emails(g, "総務課 課長"), [E3]);
+  assert.deepEqual(emails(g, "伊藤 or 田中"), [E1, E4]);
+  assert.deepEqual(emails(g, "( 所属:総務 or 所属:企画 ) 氏名:吉田"), [E2]);
+  assert.deepEqual(emails(g, "総務課 and 課長"), [E3]);
+  assert.deepEqual(emails(g, "（ 所属:総務 or 所属:企画 ） 氏名:吉田"), [E2], "全角括弧");
+  assert.deepEqual(emails(g, "所属:(総務|企画)課 役職:^$"), [E2], "括弧が値に食い込めば正規表現");
+  assert.deepEqual(emails(g, "mail:ito.keiko"), [E1], "mail は mail1/mail2 の両方");
+  assert.deepEqual(emails(g, "mail2:yoshida"), [E2]);
+  assert.deepEqual(emails(g, "mail1:yoshida"), []);
+  assert.deepEqual(emails(g, "TEL:011-3"), [E3]);
+  assert.deepEqual(emails(g, "ＳＯＵＭＵ OR 総務"), [E1, E3], "全角英字・OR の大文字");
+  assert.deepEqual(emails(g, "不明な列:総務"), [], "未知の別名は全列対象の値として扱う");
+});
+
+test("正規表現が不正ならリテラル一致に退避し、例外にしない", () => {
+  const rows = [person(1, { title: "a(b" }), person(2, { title: "ab" })];
+  const g = setup(rows);
+  assert.deepEqual(emails(g, "a(b"), ["s1@city.example.jp"]);
+  assert.deepEqual(emails(g, "役職:a(b"), ["s1@city.example.jp"]);
+  assert.deepEqual(emails(g, "[ab"), []);
+});
+
+test("セミコロン区切りは OR（空白の有無を問わない・全角も可）。コピーしたアドレスをそのまま貼ればその人たちが出る", () => {
+  const g = setup(OLD);
+  const want = [E1, E2, E3];
+  for (const q of [
+    "s001@city.example.jp; s002@city.example.jp; t003@city.example.jp",
+    "s001@city.example.jp;s002@city.example.jp;t003@city.example.jp",
+    "s001@city.example.jp ;s002@city.example.jp ; t003@city.example.jp",
+    "s001@city.example.jp；s002@city.example.jp； t003@city.example.jp",
+    "S001@CITY.example.jp;\n s002@city.example.jp;\tt003@city.example.jp",
+  ]) assert.deepEqual(emails(g, q), want, q);
+  assert.deepEqual(emails(g, "ito.keiko@city.example.jp; yoshida.hiroshi@city.example.jp"), [E1, E2], "mail2 でも当たる");
+  assert.deepEqual(g.call("AdbParseSearchQuery_", "a;b"), g.call("AdbParseSearchQuery_", "a or b"));
+});
+
+test("余分なセミコロン（先頭・末尾・連続・or や括弧の隣）は無視し、全件ヒットにならない", () => {
+  const g = setup(OLD);
+  for (const q of ["伊藤; 田中;", ";伊藤;田中", "伊藤;;; 田中", "伊藤 ; or 田中", "伊藤 or ; 田中", "( 伊藤; 田中; )", "( ; 伊藤 ; 田中 )"]) {
+    assert.deepEqual(emails(g, q), [E1, E4], q);
+  }
+  assert.deepEqual(emails(g, "伊藤;"), [E1]);
+});
+
+test("セミコロンは他の構文と組み合わせられる（AND の方が先に結びつく）", () => {
+  const g = setup(OLD);
+  assert.deepEqual(emails(g, "所属:総務 課長; 田中"), [E4, E3]);
+  assert.deepEqual(emails(g, "( 伊藤; 小林 ) 所属:総務 役職:課長"), [E3]);
+});
+
+test("氏・名の列指定で検索できる（結果には氏・名を出さない）", () => {
+  const g = setup([person(1, { name: "田中　太郎", family: "田中", given: "太郎" }), person(2, { name: "太田　田中", family: "太田", given: "田中" })]);
+  assert.deepEqual(emails(g, "氏:田中"), ["s1@city.example.jp"]);
+  assert.deepEqual(emails(g, "名:田中"), ["s2@city.example.jp"]);
+  assert.deepEqual(emails(g, "苗字:田中"), ["s1@city.example.jp"]);
+  assert.deepEqual(emails(g, "姓:田中"), ["s1@city.example.jp"]);
+  assert.deepEqual(emails(g, "given:太郎"), ["s1@city.example.jp"]);
+});
+
+test("空の検索（検索語なし・値の無い括弧や or や ;）は検索せず、回数にも人数にも数えない。状態も書かない", () => {
+  const g = setup(OLD);
+  for (const q of ["", "   ", "( )", "or", ";", "and", "( ; ) or", "；"]) {
+    assert.deepEqual(search(g, q), { ok: true, total: 0, rows: [], remaining: { people: 999, searches: 300 }, updatedAt: UPDATED }, JSON.stringify(q));
+  }
+  assert.equal(g.env.userProps.has(QUOTA), false);
+  assert.equal(search(g, "総務").remaining.searches, 299);
+  const before = g.env.userProps.get(QUOTA);
+  assert.deepEqual(search(g, "( )").remaining, { people: 997, searches: 299 }, "今の残りを返す");
+  assert.equal(g.env.userProps.get(QUOTA), before);
+  g.env.userLockHeld = true;
+  assert.equal(search(g, "").ok, true, "ユーザーロックは要らない");
+});
+
+test("前処理: s/t 始まり以外の人を除き、半角カナを全角にし、氏・名は無ければ氏名から補い、mail2 は emails から決める。emails は覚えない", () => {
+  const rows = [
+    person(1, { name: "ﾀﾅｶ ｼﾞﾛｳ", family: "", given: "", emails: ["s1@city.example.jp", "jiro.tanaka@city.example.jp"] }),
+    { ...person(2), email: "x2@city.example.jp", name: "除外 花子" },
+    { ...person(3), email: " T3@city.example.jp", name: "佐藤 三郎" },
+    person(4, { name: "山田", family: "ﾔﾏﾀﾞ", given: "" }),
+  ];
+  const g = setup(rows);
+  const r = search(g, "s1@ or t3@ or 山田 or やまだ");
+  assert.equal(r.ok, true);
+  assert.equal(r.total, 3);
+  const byEmail = Object.fromEntries(r.rows.map((x) => [x.email.trim(), x]));
+  assert.equal(byEmail["s1@city.example.jp"].name, "タナカ ジロウ");
+  assert.equal(byEmail["s1@city.example.jp"].email2, "jiro.tanaka@city.example.jp");
+  assert.equal(byEmail["s4@city.example.jp"].name, "山田");
+  assert.deepEqual(emails(g, "氏:タナカ 名:ジロウ"), ["s1@city.example.jp"], "氏名を最初の空白で分ける。カナの種類は区別しない");
+  assert.deepEqual(emails(g, "氏:やまだ"), ["s4@city.example.jp"], "半角カナの氏");
+  assert.equal(search(g, "x2@").total, 0, "主メールが s/t で始まらない人は出ない");
+  const stored = chunkKeys(g).map((k) => g.env.cache.get(k)).join("");
+  assert.ok(!stored.includes("除外"));
+  assert.ok(!stored.includes("emails"));
+  for (const row of JSON.parse(g.env.cache.get(chunkKeys(g)[0]))) assert.equal(row.length, 8);
+});
+
+test("100 件超: total は全体、rows は 100 件。同じ検索を繰り返しても同じ 100 人（番号が安定）。100 件以下は全件。rows に番号・氏・名・emails は無い", () => {
+  const rows = Array.from({ length: 250 }, (_, i) => person(i, { department: i < 60 ? "企画課" : "総務課" }));
+  const g = setup(rows);
+  const a = search(g, "総務課");
+  assert.equal(a.ok, true);
+  assert.equal(a.total, 190);
+  assert.equal(a.rows.length, 100);
+  assert.deepEqual(Object.keys(a.rows[0]).sort(), ["department", "email", "email2", "name", "phone", "title"]);
+  assert.equal(new Set(a.rows.map((r) => r.email)).size, 100);
+  for (let i = 0; i < 3; i++) assert.deepEqual(search(g, "総務課").rows, a.rows);
+  // 番号順（キャッシュのチャンクを連結した並び）で最初の 100 人
+  const ordered = chunkKeys(g).map((k) => k.split("|")).sort((x, y) => Number(x[2]) - Number(y[2]))
+    .flatMap((p) => JSON.parse(g.env.cache.get(p.join("|"))));
+  assert.equal(ordered.length, 250);
+  assert.deepEqual(a.rows.map((r) => r.email), ordered.filter((r) => r[6] === "総務課").slice(0, 100).map((r) => r[3]));
+  const small = search(g, "企画課");
+  assert.equal(small.total, 60);
+  assert.equal(small.rows.length, 60);
+  assert.deepEqual(sorted(small.rows.map((r) => r.email)), sorted(rows.slice(0, 60).map((r) => r.email)));
+  assert.equal(search(g, "存在しない").total, 0);
+  assert.deepEqual(a.remaining, { people: 899, searches: 299 });
+  assert.equal(a.updatedAt, UPDATED);
+});
+
+test("番号の振り直しは構築のときだけ: 名簿は全員が入る並べ替え（欠け・重複なし）で、キャッシュが有効な間は同じ並び", () => {
+  const rows = Array.from({ length: 40 }, (_, i) => person(i));
+  const g = setup(rows);
+  assert.equal(search(g, "s").total, 40);
+  const first = chunkKeys(g).map((k) => g.env.cache.get(k)).sort().join("");
+  for (let i = 0; i < 5; i++) search(g, "総務");
+  assert.equal(chunkKeys(g).map((k) => g.env.cache.get(k)).sort().join(""), first);
+  assert.equal(g.env.locks.script, 1, "構築は 1 回だけ（検索の間はロックを持たない）");
+});
+
+test("チャンクは 30,000 文字以下に分割され（本番の 100KB 制限に収まる）、数千人の名簿でも複数チャンクをまたいで正しく検索できる", () => {
+  const N = 4000;
+  const rows = Array.from({ length: N }, (_, i) => person(i, { department: `課${i % 40}`, title: "あ".repeat(30) }));
+  const g = setup(rows);
+  const r = search(g, "所属:^課7$ 氏名:名7$ or 氏名:名1007$");
+  assert.equal(r.ok, true, JSON.stringify(r));
+  assert.deepEqual(sorted(r.rows.map((x) => x.email)), ["s1007@city.example.jp", "s7@city.example.jp"]);
+  const keys = chunkKeys(g);
+  assert.ok(keys.length > 5, `複数のチャンク: ${keys.length}`);
+  assert.equal(keys.length, metaOf(g).chunks);
+  assert.equal(metaOf(g).count, N);
+  for (const k of keys) assert.ok(g.env.cache.get(k).length <= 30000, k);
+  // 最後のチャンクの人も、先頭のチャンクの人も見つかる
+  const ordered = keys.map((k) => k.split("|")).sort((x, y) => Number(x[2]) - Number(y[2])).flatMap((p) => JSON.parse(g.env.cache.get(p.join("|"))));
+  assert.equal(ordered.length, N);
+  const last = ordered[N - 1][3], first = ordered[0][3];
+  assert.deepEqual(emails(g, `メール:^${last}$`), [last]);
+  assert.deepEqual(emails(g, `メール:^${first}$`), [first]);
+  assert.equal(search(g, "課5").total, 100 + 0, "課5 = 課5 の 100 人（課50 以降は無い）");
+  for (const k of g.env.cache.keys()) assert.ok(k.length <= 250);
+});
+
+test("チャンクが 1 つ欠けたら（追い出し）作り直す。新しい gen になり、検索は成功する", () => {
+  const rows = Array.from({ length: 4000 }, (_, i) => person(i, { title: "あ".repeat(30) }));
+  const g = setup(rows);
+  assert.equal(search(g, "s1@city").ok, true);
+  const gen1 = metaOf(g).gen;
+  assert.equal(g.env.locks.script, 1);
+  g.env.cache.delete(chunkKeys(g)[2]);
+  const r = search(g, "氏名:^氏5　名5$");
+  assert.equal(r.ok, true);
+  assert.deepEqual(r.rows.map((x) => x.email), ["s5@city.example.jp"]);
+  assert.notEqual(metaOf(g).gen, gen1);
+  assert.equal(g.env.locks.script, 2);
+  // メットが追い出された場合も同じ
+  g.env.cache.delete([...g.env.cache.keys()].find((k) => k.startsWith("adb.rosterMeta.v1|")));
+  assert.equal(search(g, "s1@city").ok, true);
+  assert.equal(g.env.locks.script, 3);
+});
+
+test("名簿の構築: 構築前にキャッシュを見直す（ロックの待ち中に別の実行が作ったなら作り直さない）。ロックが取れなければ TEMPORARY_ERROR（キャッシュがあれば不要）", () => {
+  const g = setup(OLD);
+  g.env.lockHeld = true; // 他の実行が構築中
+  const busy = search(g, "総務");
+  assert.deepEqual([busy.ok, busy.code, busy.rows, busy.total], [false, "TEMPORARY_ERROR", undefined, undefined]);
+  assert.equal(g.env.cache.size, 0, "何も作らない");
+  g.env.lockHeld = false;
+  assert.equal(search(g, "総務").ok, true);
+  g.env.lockHeld = true;
+  assert.equal(search(g, "総務").ok, true, "キャッシュがあればロックは要らない");
+  // ロックを取った後の見直し: tryLock の中で別の実行が作った体にする
+  const g2 = setup(OLD);
+  g2.set(`(function() {
+    var real = LockService.getScriptLock;
+    LockService.getScriptLock = function() {
+      var l = real();
+      var t = l.tryLock;
+      l.tryLock = function(ms) { var ok = t(ms); globalThis.__otherBuild(); return ok; };
+      return l;
+    };
+  })()`);
+  let other = null;
+  g2.context.__otherBuild = () => {
+    if (other) return;
+    other = "done";
+    g2.context.AdbRosterBuild_(g2.context.AdbSheetConfig_());
+  };
+  assert.equal(search(g2, "総務").ok, true);
+  assert.equal(g2.env.opened.length, 2, "別の実行の構築 1 回 + 自分のアクセス確認 1 回（自分では構築し直さない）");
+});
+
+test("999 人: 超えた回は結果が返り、次から SEARCH_LIMIT（rows・total は返さない）。重複した人は数えない", () => {
+  const rows = Array.from({ length: 3000 }, (_, i) => person(i, { department: `課${Math.floor(i / 50)}` }));
+  const g = setup(rows);
+  let r;
+  for (let d = 0; d < 19; d++) {
+    r = search(g, `所属:^課${d}$`);
+    assert.equal(r.ok, true);
+    assert.equal(r.rows.length, 50);
+    assert.equal(r.remaining.people, 999 - 50 * (d + 1));
+  }
+  assert.equal(r.remaining.people, 49);
+  r = search(g, "所属:^課0$"); // 重複は数えない（回数は数える）
+  assert.deepEqual(r.remaining, { people: 49, searches: 280 });
+  r = search(g, "所属:^課19$"); // 1000 人目で超える。この回は返す
+  assert.equal(r.ok, true);
+  assert.equal(r.rows.length, 50);
+  assert.deepEqual(r.remaining, { people: 0, searches: 279 });
+  const q = quota(g);
+  assert.equal(q.lockedUntil, q.windowEnd);
+  assert.equal(q.windowEnd, metaOf(g).expireAt);
+  assert.equal(q.nums.length, 1000);
+  r = search(g, "所属:^課1$");
+  assert.equal(r.ok, false);
+  assert.equal(r.code, "SEARCH_LIMIT");
+  assert.match(r.error, /検索の上限に達しました。\d\d:\d\d まで検索できません/);
+  assert.equal(r.rows, undefined);
+  assert.equal(r.total, undefined);
+  assert.equal(search(g, "総務").code, "SEARCH_LIMIT", "どの検索も拒否");
+  assert.equal(quota(g).calls, 21, "拒否は数えない");
+});
+
+test("ちょうど 999 人なら超えていないので続けて検索でき、1 人増えた回で上限になる", () => {
+  const rows = Array.from({ length: 1000 }, (_, i) => person(i, { department: `課${i < 990 ? Math.floor(i / 99) : i < 999 ? 10 : 11}` }));
+  const g = setup(rows);
+  for (let d = 0; d <= 10; d++) assert.equal(search(g, `所属:^課${d}$`).ok, true);
+  assert.equal(quota(g).nums.length, 999);
+  assert.equal(quota(g).lockedUntil, 0);
+  assert.equal(search(g, "所属:^課1$").ok, true, "重複だけの検索はまだ通る");
+  const r = search(g, "所属:^課11$");
+  assert.equal(r.ok, true, "1000 人目の回は返る");
+  assert.equal(r.rows.length, 1);
+  assert.equal(search(g, "所属:^課1$").code, "SEARCH_LIMIT");
+});
+
+test("300 回: 300 回目は返り、301 回目は拒否。窓の終わり（名簿キャッシュの失効）を過ぎるとリセットされる", () => {
+  const g = setup(OLD);
+  let r;
+  for (let i = 1; i <= 299; i++) { r = search(g, "総務"); assert.equal(r.ok, true); }
+  assert.deepEqual(r.remaining, { people: 997, searches: 1 });
+  r = search(g, "総務");
+  assert.equal(r.ok, true, "300 回目は返る");
+  assert.deepEqual(r.remaining, { people: 997, searches: 0 });
+  assert.equal(search(g, "総務").code, "SEARCH_LIMIT");
+  assert.equal(search(g, "").ok, true, "空の検索は状態を読むだけ");
+  // 窓の終わりを過ぎる（名簿のキャッシュも切れて作り直される）
+  g.env.timeShift += 21600 * 1000;
+  r = search(g, "総務");
+  assert.equal(r.ok, true, JSON.stringify(r));
+  assert.deepEqual(r.remaining, { people: 997, searches: 299 });
+  assert.equal(quota(g).lockedUntil, 0);
+});
+
+test("lockedUntil / windowEnd を過ぎると、名簿の gen が同じでも全リセットされる", () => {
+  const g = setup(OLD);
+  for (let i = 0; i < 300; i++) search(g, "総務");
+  assert.equal(search(g, "総務").code, "SEARCH_LIMIT");
+  const q = quota(g);
+  g.env.userProps.set(QUOTA, JSON.stringify({ ...q, windowEnd: Date.now() - 1, lockedUntil: Date.now() - 1 }));
+  const r = search(g, "総務");
+  assert.equal(r.ok, true);
+  assert.deepEqual(r.remaining, { people: 997, searches: 299 });
+  assert.equal(quota(g).windowEnd, metaOf(g).expireAt);
+});
+
+test("窓の途中で名簿が作り直されても（gen が変わる）枠は復活しない（carried に持ち越す）", () => {
+  const rows = Array.from({ length: 400 }, (_, i) => person(i, { department: `課${Math.floor(i / 50)}` }));
+  const g = setup(rows);
+  assert.equal(search(g, "所属:^課0$").remaining.people, 949);
+  const gen1 = metaOf(g).gen;
+  g.env.cache.delete(chunkKeys(g)[0]); // 追い出し → 作り直し（番号が振り直される）
+  const r = search(g, "所属:^課0$");
+  assert.equal(r.ok, true);
+  const gen2 = metaOf(g).gen;
+  assert.notEqual(gen1, gen2);
+  const q = quota(g);
+  assert.equal(q.carried, 50);
+  assert.equal(q.gen, gen2);
+  assert.equal(q.nums.length, 50, "同じ人でも新しい番号として数える（二重計上は安全側）");
+  assert.equal(r.remaining.people, 999 - 50 - 50);
+  assert.equal(q.windowEnd, quota(g).windowEnd);
+  assert.equal(r.remaining.searches, 298);
+  // もう一度作り直されても持ち越しは足し合わさる
+  g.env.cache.delete(chunkKeys(g)[0]);
+  assert.equal(search(g, "所属:^課1$").remaining.people, 999 - 100 - 50);
+});
+
+test("入力の検証: 4096 バイト超・文字列でない query は QUERY_TOO_LONG。rows・total は返さず、状態も書かない", () => {
+  const g = setup(OLD);
+  const bad = [search(g, "a".repeat(4097)), search(g, "あ".repeat(1366)), search(g, 123), search(g, null), search(g, undefined), g.call("adbSearchStaff"), g.call("adbSearchStaff", null)];
+  for (const r of bad) {
+    assert.equal(r.ok, false);
+    assert.equal(r.code, "QUERY_TOO_LONG");
+    assert.equal(r.rows, undefined);
+    assert.equal(r.total, undefined);
+  }
+  assert.equal(g.env.userProps.has(QUOTA), false);
+  assert.equal(g.env.cache.size, 0, "検証に落ちたら名簿も読まない");
+  assert.equal(search(g, "a".repeat(4096)).ok, true, "ちょうど 4096 バイトは通る");
+  assert.equal(search(g, "あ".repeat(1365)).ok, true);
+});
+
+test("ユーザーロックが取れなければ TEMPORARY_ERROR で行を返さず、数えない。取れるようになれば通る", () => {
+  const g = setup(OLD);
+  g.env.userLockHeld = true;
+  const r = search(g, "総務");
+  assert.deepEqual([r.ok, r.code, r.rows, r.total], [false, "TEMPORARY_ERROR", undefined, undefined]);
+  assert.equal(g.env.userProps.has(QUOTA), false);
+  g.env.userLockHeld = false;
+  assert.equal(search(g, "総務").remaining.searches, 299);
+  assert.equal(g.env.userLockHeld, false, "ロックは解放される");
+});
+
+test("状態を書けなければ（UserProperties が失敗）行を返さない。拒否や失敗でもロックを解放する", () => {
+  const g = setup(OLD);
+  g.set(`PropertiesService.getUserProperties = (function(real) { return function() { var p = real(); p.setProperty = function() { throw new Error("quota"); }; return p; }; })(PropertiesService.getUserProperties)`);
+  const r = search(g, "総務");
+  assert.equal(r.ok, false);
+  assert.equal(r.rows, undefined);
+  assert.equal(r.total, undefined);
+  assert.equal(g.env.userLockHeld, false);
+});
+
+test("アクセス確認: スクリプトキャッシュは共有なので、シートを開けない利用者は SHEET_UNREADABLE（利用者ごと・gen ごとに 1 回）", () => {
+  const g = setup(OLD);
+  assert.equal(search(g, "総務").ok, true, "構築した人は確認済み");
+  assert.equal(g.env.userCache.get("adb.rosterAccess.v1"), metaOf(g).gen);
+  g.env.openFails = true;
+  assert.equal(search(g, "総務").ok, true, "確認済みの gen は開き直さない");
+  // 別の利用者（UserCache が空）: 開けないなら拒否
+  g.env.userCache.clear();
+  const r = search(g, "総務");
+  assert.deepEqual([r.ok, r.code, r.rows, r.total], [false, "SHEET_UNREADABLE", undefined, undefined]);
+  assert.equal(quota(g).calls, 2, "拒否は数えない");
+  g.env.openFails = false;
+  assert.equal(search(g, "総務").ok, true);
+  assert.equal(g.env.userCache.get("adb.rosterAccess.v1"), metaOf(g).gen);
+  // gen が変わったら確認し直す
+  g.env.openFails = true;
+  g.env.cache.delete(chunkKeys(g)[0]);
+  assert.equal(search(g, "総務").code, "SHEET_UNREADABLE", "作り直し（gen が変わる）にはシートを読む権限が要る");
+  // 空の検索でも確認する
+  const g2 = setup(OLD);
+  search(g2, "総務");
+  g2.env.userCache.clear();
+  g2.env.openFails = true;
+  assert.equal(search(g2, "").code, "SHEET_UNREADABLE");
+});
+
+test("ScriptCache に利用者由来のキーを書かない（名簿のメタ・チャンクと、シートのメタだけ）。UserCache の期限は名簿の失効まで", () => {
+  const g = setup(Array.from({ length: 500 }, (_, i) => person(i)));
+  search(g, "総務");
+  search(g, "氏名:ユニーク検索語");
+  for (const k of g.env.cache.keys()) assert.ok(/^adb\.(rosterMeta\.v1\||roster\.v1\||sheetMeta\.v1\|)/.test(k), k);
+  assert.ok(![...g.env.cache.keys()].some((k) => k.includes("ユニーク") || k.includes("user@")));
+  const metaKey = [...g.env.cache.keys()].find((k) => k.startsWith("adb.rosterMeta.v1|"));
+  const chunkExp = Math.min(...chunkKeys(g).map((k) => g.env.cacheExp.get(k)));
+  assert.ok(g.env.cacheExp.get(metaKey) < chunkExp, "メタが先に切れる");
+  assert.ok(chunkExp - g.env.cacheExp.get(metaKey) >= 59000);
+  assert.ok(Math.abs(metaOf(g).expireAt - g.env.cacheExp.get(metaKey)) < 2000, "expireAt = メタの失効時刻");
+  assert.ok(g.env.userCacheExp.get("adb.rosterAccess.v1") <= metaOf(g).expireAt + 1000);
+});
+
+test("シートの問題: URL 未設定・空・s/t の人がいない・形式違い。エラーには rows も total も無い", () => {
+  const cases = [
+    [loadGas({ props: {} }), "SHEET_NOT_CONFIGURED"],
+    [(() => { const g = loadGas({ props: { ADB_SHARED_SHEET_URL: URL } }); g.env.ss.addSheet("職員情報"); return g; })(), "SHEET_EMPTY"],
+    [setup([]), "SHEET_EMPTY"],
+    [setup([person(1, { email: "x1@city.example.jp" })]), "SHEET_EMPTY"],
+    [(() => { const g = loadGas({ props: { ADB_SHARED_SHEET_URL: URL } }); g.env.ss.addSheet("職員情報", [["日付", "x"], ["氏名"], ["a"]]); return g; })(), "SHEET_FORMAT"],
+  ];
+  for (const [g, code] of cases) {
+    const r = search(g, "総務");
+    assert.deepEqual([r.ok, r.code, r.rows, r.total], [false, code, undefined, undefined], code);
+    assert.equal(g.env.cache.has("adb.rosterMeta.v1|"), false);
+    assert.equal(g.env.lockHeld, false, "ロックを解放する");
+  }
+  const g = loadGas({ props: { ADB_SHARED_SHEET_URL: URL } });
+  g.env.openFails = true;
+  assert.equal(search(g, "総務").code, "SHEET_UNREADABLE");
+  const g2 = setup(OLD);
+  g2.env.cacheFails = true;
+  assert.equal(search(g2, "総務").code, "TEMPORARY_ERROR", "キャッシュに入れられなければ検索できない（行も返さない）");
+});
+
+test("名簿の保存は 1 値 100KB・キー 250 文字の制限に収まる（偽のキャッシュは超えると例外）", () => {
+  const g = setup(Array.from({ length: 3000 }, (_, i) => person(i, { name: "名".repeat(80), department: "部".repeat(60) })));
+  assert.equal(search(g, "総務").ok, true);
+  const longUrl = URL + "?" + "x".repeat(400);
+  const g2 = loadGas({ props: { ADB_SHARED_SHEET_URL: longUrl, ADB_SHARED_SHEET_NAME: "職員情報" }, active: "u@city.example.jp" });
+  g2.env.ss.addSheet("職員情報", gridOf(OLD));
+  assert.equal(search(g2, "総務").ok, true, "URL が長くてもキーは 240 文字に切る");
+});
+
+test("公開関数の監査: 末尾 _ の無いグローバル関数は想定どおりで、名簿全件・鍵の RPC は無い", () => {
+  const dir = path.dirname(gasFile("Code.gs"));
+  const files = fs.readdirSync(dir).filter((n) => n.endsWith(".gs"));
+  assert.ok(!files.includes("localKey.gs"));
+  const pub = [];
+  for (const f of files) {
+    const src = fs.readFileSync(path.join(dir, f), "utf8");
+    for (const m of src.matchAll(/^function\s+([A-Za-z0-9_$]+)\s*\(/gm)) if (!m[1].endsWith("_")) pub.push(m[1]);
+    for (const m of src.matchAll(/^(?:var|let|const)\s+([A-Za-z0-9_$]+)\s*=\s*(?:function|\()/gm)) if (!m[1].endsWith("_")) pub.push(m[1]);
+  }
+  assert.deepEqual(sorted(pub), sorted([
+    "doGet", "adbSearchStaff", "adbGetSharedSheetInfo", "adbGetFavoriteSearches", "adbSaveFavoriteSearches", "adbSaveLastQuery", "adbDismissNotice",
+  ]));
+  const g = loadGas({});
+  for (const name of ["adbGetSharedSheetChunk", "adbGetKekRing", "adbBeginKekRotation", "adbCommitKekRotation"]) assert.equal(typeof g.context[name], "undefined", name);
+  const all = files.map((n) => fs.readFileSync(path.join(dir, n), "utf8")).join("\n");
+  assert.ok(!/__ADB_KEK__|localKek/.test(all));
+});

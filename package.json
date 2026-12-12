@@ -1,0 +1,15 @@
+{
+  "name": "addressdb",
+  "private": true,
+  "scripts": {
+    "builder:install": "npm --prefix builder install",
+    "builder:dev": "npm --prefix builder run dev",
+    "builder:build": "npm --prefix builder run build",
+    "clasp:login": "npx --yes @google/clasp login",
+    "clasp:push": "npx --yes @google/clasp push",
+    "clasp:deploy": "npx --yes @google/clasp deploy"
+  },
+  "devDependencies": {
+    "@google/clasp": "^3.0.6-alpha"
+  }
+}

@@ -1,0 +1,21 @@
+node_modules/
+builder/node_modules/
+dist/
+.clasp.json
+.gas-deployment.json
+
+# OS/editor cruft
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.log
+
+# Claude Code の個人設定（「今後は確認しない」で許可したコマンドが平文で残るため）
+.claude/settings.local.json
+
+# 認証情報・環境変数ファイル
+.env
+.env.*
+!.env.example
+.clasprc.json
