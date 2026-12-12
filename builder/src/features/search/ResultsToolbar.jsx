@@ -19,7 +19,12 @@ export default function ResultsToolbar({ total, shownCount, searching, selectedR
         <span className="adb-muted">
           該当件数 {total} 件{total > shownCount ? `（ランダムに選んだ ${shownCount} 件を表示）` : ""}
           {hasSelection ? `（${selectedRows.length} 件選択中）` : ""}
-          {searching ? " 検索中…" : ""}
+          {searching && (
+            <span className="adb-searching" role="status">
+              <span className="adb-spinner" aria-hidden="true" />
+              検索中…
+            </span>
+          )}
         </span>
         <div className="adb-row">
           <button
