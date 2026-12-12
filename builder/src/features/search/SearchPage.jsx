@@ -18,7 +18,7 @@ export default function SearchPage() {
   const { pageSize, searchDelayMs, error: dataError } = useStaffData();
   // 検索ワードはサーバーに保存し、次に開いたときは前回の続きから始める。
   const { query, setQuery } = usePersistedQuery();
-  const { status, rows, total, remaining, error: searchError } = useStaffSearch(query);
+  const { status, rows, total, error: searchError } = useStaffSearch(query);
   const { favorites, isFull, addFavorite, removeFavorite, loaded: favoritesLoaded, syncStatus, pending: favoritesPending, retrySync } = useFavoriteSearches();
   // 現在選択中のお気に入りをボタン表示で強調するためのID。
   const [activeFavoriteId, setActiveFavoriteId] = useState(null);
@@ -140,7 +140,6 @@ export default function SearchPage() {
           <ResultsToolbar
             total={total}
             shownCount={rows.length}
-            remaining={remaining}
             searching={status === "loading"}
             selectedRows={selectedRows}
           />
