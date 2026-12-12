@@ -1,6 +1,6 @@
 /**
  * searchApi.gs
- * 公開 RPC adbSearchStaff（サーバー側の検索）と、利用者ごとの閲覧上限。
+ * 公開 RPC adbSearchStaff（サーバー側の検索）・adbGetSearchRemaining（残りの確認。コンソール用）と、利用者ごとの閲覧上限。
  * 名簿の全件をブラウザへ渡す口は無い。1 回の検索で返すのは番号の小さい順に最大 100 人で、
  * 返した人の番号を重複なしで数え、999 人を超えたら（または検索 300 回に達したら）名簿のキャッシュが有効な間は検索できない。
  *
@@ -98,6 +98,22 @@ function adbSearchStaff(payload) {
         return { name: r[0], email: r[3], email2: r[4], phone: r[5], department: r[6], title: r[7] };
       }),
       updatedAt: roster.meta.updatedAt
+    };
+  });
+}
+
+/**
+ * 公開API（ブラウザの開発者ツールのコンソールから呼ぶ用。画面からは呼ばない）: 自分の残りの検索可能人数・検索回数を返す。
+ * 読むだけで、回数にも人数にも数えず、状態も書かない。窓が切れていれば（または未検索なら）上限いっぱいを返す。
+ * @return {Object} { ok, people, searches }
+ */
+function adbGetSearchRemaining() {
+  return AdbSafeCall_(function() {
+    var q = AdbSearchQuotaParse_(PropertiesService.getUserProperties().getProperty(ADB_SEARCH_QUOTA_PROPERTY), Date.now());
+    return {
+      ok: true,
+      people: Math.max(0, ADB_SEARCH_MAX_PEOPLE - (q ? q.carried + q.nums.length : 0)),
+      searches: Math.max(0, ADB_SEARCH_MAX_CALLS - (q ? q.calls : 0))
     };
   });
 }
