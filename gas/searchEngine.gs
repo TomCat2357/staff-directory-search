@@ -1,7 +1,7 @@
 /**
  * searchEngine.gs
  * サーバー側の職員検索（名簿の前処理・検索語の解釈・絞り込み）。以前ブラウザにあった検索エンジンと同じ挙動。
- *   構文: 単語は全列、「列名:値」は列指定、空白は AND、or / and、前後を空白で区切った括弧、; （全角も）は OR。
+ *   構文: 単語は全列、「列名:値」は列指定、空白は AND、or / and、括弧（語にくっついていてもよい。対応の無い括弧は値）、; （全角も）は OR。
  *         値は正規表現（不正ならリテラル扱い）。全角半角・大文字小文字・ひらがなカタカナは区別しない。
  * 名簿の 1 行は配列 [name, family, given, email, email2, phone, department, title]（ADB_ROSTER_FIELDS の並び）で持つ。
  */
@@ -69,12 +69,44 @@ function AdbCompileSearchRegex_(source) {
   }
 }
 
+// グループ化の括弧のトークン。値の "(" ")" と区別するため、入力に現れない制御文字を前に付ける。
+var ADB_GROUP_OPEN = "\u0001(";
+var ADB_GROUP_CLOSE = "\u0001)";
+
 /**
- * 正規化済みの検索語を粗いトークンに分ける。括弧は前後を空白で区切った単独の "(" ")" だけがグループ化。
+ * 空白区切りの語を、グループ化の括弧と値に分ける。語の先頭の "(" と末尾の ")" は空白で区切らなくても括弧として扱う
+ * （例: "(所属:総務" "田中)"）。対応する相手が無い括弧は値の一部のまま残す（例: 単独の "(" は "(" という検索語）。
+ * 語の途中の括弧（例: "所属:(総務|企画)課"）は正規表現の一部。
+ */
+function AdbSplitGroupParens_(raw) {
+  var words = [];
+  var stack = [];
+  for (var i = 0; i < raw.length; i++) {
+    if (raw[i] === ";") { words.push(null); continue; }
+    var m = /^(\(*)([\s\S]*?)(\)*)$/.exec(raw[i]);
+    var w = { open: m[1].length, core: m[2], close: m[3].length, openUsed: 0, closeUsed: 0 };
+    for (var k = 0; k < w.open; k++) stack.push(w);
+    for (k = 0; k < w.close && stack.length; k++) { stack.pop().openUsed++; w.closeUsed++; }
+    words.push(w);
+  }
+  var out = [];
+  for (i = 0; i < words.length; i++) {
+    w = words[i];
+    if (!w) { out.push(";"); continue; }
+    for (k = 0; k < w.openUsed; k++) out.push(ADB_GROUP_OPEN);
+    var text = new Array(w.open - w.openUsed + 1).join("(") + w.core + new Array(w.close - w.closeUsed + 1).join(")");
+    if (text) out.push(text);
+    for (k = 0; k < w.closeUsed; k++) out.push(ADB_GROUP_CLOSE);
+  }
+  return out;
+}
+
+/**
+ * 正規化済みの検索語をトークンに分ける。括弧は AdbSplitGroupParens_ のとおり。
  * ";" は前後の空白の有無を問わず "or"。先頭・末尾・連続・or や括弧の隣の ";" は無視する（空の条件を作らないため）。
  */
 function AdbTokenizeWithParens_(normalized) {
-  var raw = normalized.replace(/;/g, " ; ").split(" ").filter(function(t) { return t.length > 0; });
+  var raw = AdbSplitGroupParens_(normalized.replace(/[\u0000-\u001f]/g, "").replace(/;/g, " ; ").split(" ").filter(function(t) { return t.length > 0; }));
   var tokens = [];
   for (var i = 0; i < raw.length; i++) {
     if (raw[i] !== ";") { tokens.push(raw[i]); continue; }
@@ -82,8 +114,8 @@ function AdbTokenizeWithParens_(normalized) {
     var j = i + 1;
     while (raw[j] === ";") j++;
     var next = raw[j];
-    if (prev === undefined || prev === "or" || prev === "and" || prev === "(") continue;
-    if (next === undefined || next === "or" || next === "and" || next === ")") continue;
+    if (prev === undefined || prev === "or" || prev === "and" || prev === ADB_GROUP_OPEN) continue;
+    if (next === undefined || next === "or" || next === "and" || next === ADB_GROUP_CLOSE) continue;
     tokens.push("or");
   }
   return tokens;
@@ -115,12 +147,12 @@ function AdbParseOrExpr_(tokens, pos) {
 
 function AdbParseAndExpr_(tokens, pos) {
   var children = [];
-  while (pos < tokens.length && tokens[pos] !== "or" && tokens[pos] !== ")") {
+  while (pos < tokens.length && tokens[pos] !== "or" && tokens[pos] !== ADB_GROUP_CLOSE) {
     if (tokens[pos] === "and") { pos++; continue; }
-    if (tokens[pos] === "(") {
+    if (tokens[pos] === ADB_GROUP_OPEN) {
       var inner = AdbParseOrExpr_(tokens, pos + 1);
       pos = inner.pos;
-      if (tokens[pos] === ")") pos++;
+      if (tokens[pos] === ADB_GROUP_CLOSE) pos++;
       children.push(inner.node);
       continue;
     }

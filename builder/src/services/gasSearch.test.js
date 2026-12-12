@@ -62,6 +62,26 @@ test("従来の構文: 空白は AND、or は OR、列指定、括弧。空の�
   assert.deepEqual(emails(g, "不明な列:総務"), [], "未知の別名は全列対象の値として扱う");
 });
 
+test("括弧は語にくっついていてもグループ化。対応の無い括弧は検索語（値）の一部", () => {
+  const g = setup(OLD);
+  const want = [E2];
+  for (const q of ["(所属:総務 or 所属:企画) 氏名:吉田", "（所属:総務 or 所属:企画） 氏名:吉田", "((所属:総務 or 所属:企画)) 氏名:吉田", "氏名:吉田 (所属:総務 or 所属:企画)"]) {
+    assert.deepEqual(emails(g, q), want, q);
+  }
+  assert.deepEqual(emails(g, "(伊藤;田中)"), [E1, E4], "セミコロンとも組み合わせられる");
+  assert.deepEqual(g.call("AdbParseSearchQuery_", "(a or b) c"), g.call("AdbParseSearchQuery_", "( a or b ) c"));
+  assert.deepEqual(emails(g, "所属:(総務|企画)課 役職:^$"), [E2], "語の途中の括弧は正規表現");
+  assert.deepEqual(emails(g, "所属:(総務|企画) 役職:^$"), [E2], "末尾の ) に対応する ( が無ければ値のまま（正規表現）");
+
+  const p = setup([person(1, { title: "(仮)" }), person(2, { title: "仮" }), person(3, { title: "a(b" })]);
+  assert.deepEqual(emails(p, "("), ["s1@city.example.jp", "s3@city.example.jp"], "単独の ( は検索語");
+  assert.deepEqual(emails(p, ")"), ["s1@city.example.jp"], "単独の ) は検索語");
+  assert.deepEqual(emails(p, "(仮"), ["s1@city.example.jp"], "対応の無い ( はくっついたまま値");
+  assert.deepEqual(emails(p, "( 仮"), ["s1@city.example.jp"], "空白で離した単独の ( も、対応が無ければ値");
+  assert.deepEqual(emails(p, "仮)"), ["s1@city.example.jp"]);
+  assert.deepEqual(emails(p, "(仮)"), ["s1@city.example.jp", "s2@city.example.jp"], "対応していればグループ化");
+});
+
 test("正規表現が不正ならリテラル一致に退避し、例外にしない", () => {
   const rows = [person(1, { title: "a(b" }), person(2, { title: "ab" })];
   const g = setup(rows);
@@ -248,6 +268,21 @@ test("名簿の構築: 構築前にキャッシュを見直す（ロックの待
   };
   assert.equal(search(g2, "総務").ok, true);
   assert.equal(g2.env.opened.length, 2, "別の実行の構築 1 回 + 自分のアクセス確認 1 回（自分では構築し直さない）");
+});
+
+test("該当なしの検索は回数に数えず、状態も書かない。ただし上限中は拒否する（0 件かどうかを教えない）", () => {
+  const rows = Array.from({ length: 3000 }, (_, i) => person(i, { department: `課${Math.floor(i / 50)}` }));
+  const g = setup(rows);
+  let r = search(g, "存在しない");
+  assert.deepEqual([r.ok, r.total, r.rows, r.remaining], [true, 0, [], { people: 999, searches: 300 }]);
+  assert.equal(g.env.userProps.get(QUOTA), undefined, "状態を書かない");
+  r = search(g, "所属:^課0$");
+  assert.deepEqual(r.remaining, { people: 949, searches: 299 });
+  r = search(g, "存在しない");
+  assert.deepEqual(r.remaining, { people: 949, searches: 299 }, "当たった後でも 0 件は数えない");
+  for (let d = 1; d <= 20; d++) search(g, `所属:^課${d}$`); // 999 人を超えて上限に
+  r = search(g, "存在しない");
+  assert.deepEqual([r.ok, r.code, r.total], [false, "SEARCH_LIMIT", undefined]);
 });
 
 test("999 人: 超えた回は結果が返り、次から SEARCH_LIMIT（rows・total は返さない）。重複した人は数えない", () => {

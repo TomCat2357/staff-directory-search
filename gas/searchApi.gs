@@ -40,7 +40,7 @@ function AdbSearchRemaining_(q) {
 }
 
 /**
- * 今回返す番号 nums を数えて状態に書き、その後の残りを返す。「記録してから返す」ため、呼び出し側は成功してから行を返すこと。
+ * 今回返す番号 nums を数えて状態に書き、その後の残りを返す（nums が空 = 該当なしは数えない）。「記録してから返す」ため、呼び出し側は成功してから行を返すこと。
  * 拒否（SEARCH_LIMIT）・ロックが取れない（TEMPORARY_ERROR）・書き込みの失敗は例外。
  */
 function AdbSearchRecord_(meta, nums) {
@@ -54,6 +54,8 @@ function AdbSearchRecord_(meta, nums) {
     if (q && q.lockedUntil && now < q.lockedUntil) {
       throw AdbError_("SEARCH_LIMIT", "検索の上限に達しました。" + Utilities.formatDate(new Date(q.lockedUntil), ADB_TZ, "HH:mm") + " まで検索できません");
     }
+    // 該当なしは回数に数えず、状態も書かない（上限中の拒否は上で済ませてある。0 件かどうかを上限中に知られないため）
+    if (!nums.length) return AdbSearchRemaining_(q);
     if (!q) {
       q = { windowEnd: meta.expireAt, gen: meta.gen, nums: [], carried: 0, calls: 0, lockedUntil: 0 };
     } else if (q.gen !== meta.gen) {

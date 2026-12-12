@@ -1,8 +1,8 @@
-// 検索結果ツールバー。件数表示・残り枠・選択メールの一括コピーを担う。
+// 検索結果ツールバー。件数表示・選択メールの一括コピーを担う。
 
 import { useCopyToClipboard } from "../../app/hooks/useCopyToClipboard.js";
 
-export default function ResultsToolbar({ total, shownCount, remaining, searching, selectedRows }) {
+export default function ResultsToolbar({ total, shownCount, searching, selectedRows }) {
   const { copiedKey, copy } = useCopyToClipboard();
 
   const hasSelection = selectedRows.length > 0;
@@ -17,10 +17,9 @@ export default function ResultsToolbar({ total, shownCount, remaining, searching
     <div className="adb-col" style={{ gap: 6, marginBottom: 12 }}>
       <div className="adb-toolbar">
         <span className="adb-muted">
-          {total} 件{total > shownCount ? `（ランダムに選んだ ${shownCount} 件を表示）` : ""}
+          該当件数 {total} 件{total > shownCount ? `（ランダムに選んだ ${shownCount} 件を表示）` : ""}
           {hasSelection ? `（${selectedRows.length} 件選択中）` : ""}
           {searching ? " 検索中…" : ""}
-          {remaining ? ` あと ${remaining.people} 人・${remaining.searches} 回表示できます` : ""}
         </span>
         <div className="adb-row">
           <button
