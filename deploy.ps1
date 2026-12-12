@@ -250,8 +250,8 @@ if (Test-Path $deploymentFile) {
         $deployOutput
         exit 1
     }
-    # 出力例: "- <deploymentId> @<n>." から deploymentId を抜き出して保存する。
-    $match = $deployOutput | Select-String -Pattern "- (\S+)\s+@"
+    # 出力例: "- <deploymentId> @<n>."（clasp 2）/ "Deployed <deploymentId> @<n>"（clasp 3）から deploymentId を抜き出して保存する。
+    $match = $deployOutput | Select-String -Pattern "(?:^-|Deployed)\s+(\S+)\s+@\d"
     if ($match) {
         $newId = $match.Matches[0].Groups[1].Value
         [PSCustomObject]@{ deploymentId = $newId } | ConvertTo-Json | Set-Content -Path $deploymentFile -Encoding utf8
