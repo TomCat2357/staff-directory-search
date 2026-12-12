@@ -17,7 +17,7 @@ export default function ResultsToolbar({ total, shownCount, remaining, searching
     <div className="adb-col" style={{ gap: 6, marginBottom: 12 }}>
       <div className="adb-toolbar">
         <span className="adb-muted">
-          {total} 件{total > shownCount ? `（ランダムに選んだ ${shownCount} 件を表示）` : ""}
+          該当件数 {total} 件{total > shownCount ? `（ランダムに選んだ ${shownCount} 件を表示）` : ""}
           {hasSelection ? `（${selectedRows.length} 件選択中）` : ""}
           {searching ? " 検索中…" : ""}
           {remaining ? ` あと ${remaining.people} 人・${remaining.searches} 回表示できます` : ""}
