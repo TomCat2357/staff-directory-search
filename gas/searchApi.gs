@@ -1,18 +1,27 @@
 /**
  * searchApi.gs
  * 公開 RPC adbSearchStaff（サーバー側の検索）・adbGetSearchRemaining（残りの確認。コンソール用）と、利用者ごとの閲覧上限。
- * 名簿の全件をブラウザへ渡す口は無い。1 回の検索で返すのは番号の小さい順に最大 100 人で、
- * 返した人の番号を重複なしで数え、999 人を超えたら（または検索 300 回に達したら）名簿のキャッシュが有効な間は検索できない。
+ * 名簿の全件をブラウザへ渡す口は無い。1 回の検索で返すのは番号の小さい順に最大 50 人で、
+ * 返した人の番号を重複なしで数え、300 人に達したら（または検索 300 回に達したら）名簿のキャッシュが有効な間は検索できない。
+ * これとは別に、日（日本時間の 0 時区切り）・月（暦の月）ごとの累計人数にも上限がある（1 日 300 人・1 か月 2,000 人）。
  *
  * 利用者ごとの状態は UserProperties（追い出されない）の addressDB.searchQuota.v1:
  *   { windowEnd, gen, nums, carried, calls, lockedUntil }（時刻はミリ秒）
  *   windowEnd = 名簿キャッシュの失効時刻。gen = 数えた番号の名簿の世代。nums = その gen で返した番号。carried = 前の gen で数えた人数。
- *   UserProperties の 1 値は 9KB まで。nums は最大 約 1,100 個なので、名簿が 10 万人を超えない限り収まる。
+ *   UserProperties の 1 値は 9KB まで。nums は最大 約 350 個なので、名簿が 10 万人を超えない限り収まる。
+ *
+ * 日・月の累計は別のキー addressDB.searchQuotaPeriod.v1: { day: "yyyy-MM-dd", dayPeople, month: "yyyy-MM", monthPeople }
+ *   窓の状態と違い、窓が切れても読み捨てない。日・月が変わった分だけ 0 に戻す。
+ *   数えるのは「その窓の番号として新しく返した人数」。窓をまたいで同じ人を見ると二重に数える（安全側）。
  */
 
-var ADB_SEARCH_MAX_ROWS = 100;      // 1 回の検索で返す人数
-var ADB_SEARCH_MAX_PEOPLE = 999;    // キャッシュの有効な間に返せる人数（重複なし）
+var ADB_SEARCH_MAX_ROWS = 50;       // 1 回の検索で返す人数
+var ADB_SEARCH_MAX_PEOPLE = 300;    // キャッシュの有効な間に返せる人数（重複なし）。達したらその窓の間は止める
 var ADB_SEARCH_MAX_CALLS = 300;     // キャッシュの有効な間の検索回数
+var ADB_SEARCH_DAY_MAX_PEOPLE = 300;    // 1 日（日本時間の 0 時区切り）に返せる人数の累計
+var ADB_SEARCH_MONTH_MAX_PEOPLE = 2000; // 1 か月（暦の月）に返せる人数の累計
+var ADB_SEARCH_PERIOD_PROPERTY = "addressDB.searchQuotaPeriod.v1";
+var ADB_JST_OFFSET_MS = 9 * 3600 * 1000; // ADB_TZ（Asia/Tokyo）は夏時間が無いので固定でよい
 var ADB_SEARCH_QUERY_MAX_BYTES = 4096; // lastQuery.gs の上限と同じ
 var ADB_SEARCH_QUOTA_PROPERTY = "addressDB.searchQuota.v1";
 var ADB_SEARCH_LOCK_WAIT_MS = 10000;
@@ -32,6 +41,41 @@ function AdbSearchQuotaParse_(raw, now) {
   };
 }
 
+/** 日本時間の日付 "yyyy-MM-dd" の 0 時（ミリ秒）。 */
+function AdbJstDayStart_(ymd) {
+  var p = ymd.split("-");
+  return Date.UTC(Number(p[0]), Number(p[1]) - 1, Number(p[2])) - ADB_JST_OFFSET_MS;
+}
+
+/** 日・月の累計を読む。日・月が変わった分は 0 に戻す。無い・壊れているときは 0 から。 */
+function AdbSearchPeriodParse_(raw, now) {
+  var day = Utilities.formatDate(new Date(now), ADB_TZ, "yyyy-MM-dd");
+  var month = day.slice(0, 7);
+  var p;
+  try { p = raw ? JSON.parse(raw) : null; } catch (e) { p = null; }
+  if (!p || typeof p !== "object") p = {};
+  return {
+    day: day,
+    dayPeople: p.day === day ? Number(p.dayPeople) || 0 : 0,
+    month: month,
+    monthPeople: p.month === month ? Number(p.monthPeople) || 0 : 0
+  };
+}
+
+/** 日・月の上限に達していれば、解除される時刻（ミリ秒）。達していなければ 0。月の上限を優先する（解除が遅い方）。 */
+function AdbSearchPeriodLockedUntil_(d) {
+  if (d.monthPeople >= ADB_SEARCH_MONTH_MAX_PEOPLE) {
+    var y = Number(d.month.slice(0, 4)), m = Number(d.month.slice(5, 7));
+    return Date.UTC(y, m, 1) - ADB_JST_OFFSET_MS; // 翌月 1 日 0 時（日本時間）
+  }
+  if (d.dayPeople >= ADB_SEARCH_DAY_MAX_PEOPLE) return AdbJstDayStart_(d.day) + 24 * 3600 * 1000; // 翌日 0 時
+  return 0;
+}
+
+function AdbSearchLimitError_(until) {
+  return AdbError_("SEARCH_LIMIT", "検索の上限に達しました。" + Utilities.formatDate(new Date(until), ADB_TZ, "M/d HH:mm") + " まで検索できません");
+}
+
 /**
  * 今回返す番号 nums を数えて状態に書く（nums が空 = 該当なしは数えない）。残りはブラウザへ返さない。「記録してから返す」ため、呼び出し側は成功してから行を返すこと。
  * 拒否（SEARCH_LIMIT）・ロックが取れない（TEMPORARY_ERROR）・書き込みの失敗は例外。
@@ -44,9 +88,10 @@ function AdbSearchRecord_(meta, nums) {
     var now = Date.now();
     var raw = props.getProperty(ADB_SEARCH_QUOTA_PROPERTY); // ロックの中で読み直す
     var q = AdbSearchQuotaParse_(raw, now);
-    if (q && q.lockedUntil && now < q.lockedUntil) {
-      throw AdbError_("SEARCH_LIMIT", "検索の上限に達しました。" + Utilities.formatDate(new Date(q.lockedUntil), ADB_TZ, "HH:mm") + " まで検索できません");
-    }
+    var d = AdbSearchPeriodParse_(props.getProperty(ADB_SEARCH_PERIOD_PROPERTY), now);
+    var periodUntil = AdbSearchPeriodLockedUntil_(d);
+    var windowUntil = q && q.lockedUntil && now < q.lockedUntil ? q.lockedUntil : 0;
+    if (periodUntil || windowUntil) throw AdbSearchLimitError_(Math.max(periodUntil, windowUntil));
     // 該当なしは回数に数えず、状態も書かない（上限中の拒否は上で済ませてある。0 件かどうかを上限中に知られないため）
     if (!nums.length) return;
     if (!q) {
@@ -58,10 +103,15 @@ function AdbSearchRecord_(meta, nums) {
       q.gen = meta.gen;
     }
     q.calls += 1;
+    var before = q.nums.length;
     for (var i = 0; i < nums.length; i++) if (q.nums.indexOf(nums[i]) < 0) q.nums.push(nums[i]);
-    // 超えた回・300 回目の結果は返し、その後の検索を窓の終わりまで拒否する。
-    if (q.carried + q.nums.length > ADB_SEARCH_MAX_PEOPLE || q.calls >= ADB_SEARCH_MAX_CALLS) q.lockedUntil = q.windowEnd;
+    var added = q.nums.length - before; // 今回新しく返した人数（日・月の累計に足す）
+    d.dayPeople += added;
+    d.monthPeople += added;
+    // 達した回・300 回目の結果は返し、その後の検索を窓の終わりまで拒否する（日・月は読むときに判定する）。
+    if (q.carried + q.nums.length >= ADB_SEARCH_MAX_PEOPLE || q.calls >= ADB_SEARCH_MAX_CALLS) q.lockedUntil = q.windowEnd;
     props.setProperty(ADB_SEARCH_QUOTA_PROPERTY, JSON.stringify(q));
+    props.setProperty(ADB_SEARCH_PERIOD_PROPERTY, JSON.stringify(d));
   } finally {
     lock.releaseLock();
   }
@@ -71,7 +121,7 @@ function AdbSearchRecord_(meta, nums) {
  * 公開API: 職員を検索する。
  * @param {Object} payload { query: string }（UTF-8 で 4096 バイトまで）
  * @return {Object} { ok, total, rows, updatedAt }（残りの人数・回数は返さない）
- *   rows は番号の小さい順に最大 100 人の { name, email, email2, phone, department, title }。
+ *   rows は番号の小さい順に最大 50 人の { name, email, email2, phone, department, title }。
  *   空の検索（値の無い検索語）は何も返さず、回数にも人数にも数えない。エラー時は rows も total も返さない。
  */
 function adbSearchStaff(payload) {
@@ -104,16 +154,27 @@ function adbSearchStaff(payload) {
 
 /**
  * 公開API（ブラウザの開発者ツールのコンソールから呼ぶ用。画面からは呼ばない）: 自分の残りの検索可能人数・検索回数を返す。
- * 読むだけで、回数にも人数にも数えず、状態も書かない。窓が切れていれば（または未検索なら）上限いっぱいを返す。
- * @return {Object} { ok, people, searches }
+ * 読むだけで、回数にも人数にも数えず、状態も書かない。窓が切れていれば（または未検索なら）窓の分は上限いっぱい。
+ * @return {Object} { ok, people, searches, windowPeople, dayPeople, monthPeople }
+ *   people = 今あと何人表示できるか（窓・日・月の残りの少ない方）。windowPeople / dayPeople / monthPeople = それぞれの残り。
  */
 function adbGetSearchRemaining() {
   return AdbSafeCall_(function() {
-    var q = AdbSearchQuotaParse_(PropertiesService.getUserProperties().getProperty(ADB_SEARCH_QUOTA_PROPERTY), Date.now());
+    var props = PropertiesService.getUserProperties();
+    var now = Date.now();
+    var q = AdbSearchQuotaParse_(props.getProperty(ADB_SEARCH_QUOTA_PROPERTY), now);
+    var d = AdbSearchPeriodParse_(props.getProperty(ADB_SEARCH_PERIOD_PROPERTY), now);
+    var windowLocked = q && q.lockedUntil && now < q.lockedUntil;
+    var windowPeople = windowLocked ? 0 : Math.max(0, ADB_SEARCH_MAX_PEOPLE - (q ? q.carried + q.nums.length : 0));
+    var dayPeople = Math.max(0, ADB_SEARCH_DAY_MAX_PEOPLE - d.dayPeople);
+    var monthPeople = Math.max(0, ADB_SEARCH_MONTH_MAX_PEOPLE - d.monthPeople);
     return {
       ok: true,
-      people: Math.max(0, ADB_SEARCH_MAX_PEOPLE - (q ? q.carried + q.nums.length : 0)),
-      searches: Math.max(0, ADB_SEARCH_MAX_CALLS - (q ? q.calls : 0))
+      people: Math.min(windowPeople, dayPeople, monthPeople),
+      searches: windowLocked ? 0 : Math.max(0, ADB_SEARCH_MAX_CALLS - (q ? q.calls : 0)),
+      windowPeople: windowPeople,
+      dayPeople: dayPeople,
+      monthPeople: monthPeople
     };
   });
 }

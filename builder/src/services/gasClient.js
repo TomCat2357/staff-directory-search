@@ -139,6 +139,6 @@ export const dismissNotice = (id) => fetchGasApi("adbDismissNotice", { id }, "�
 
 /**
  * 名簿をサーバーで検索する。応答は { ok, total, rows, updatedAt }
- * （rows = サーバーが選んだ最大 100 件。上限・一時エラー等は code 付きの Error になる）。
+ * （rows = サーバーが選んだ最大 50 件。上限・一時エラー等は code 付きの Error になる）。
  */
 export const searchStaff = (query) => fetchGasApi("adbSearchStaff", { query }, "検索できませんでした");

@@ -216,6 +216,7 @@ function makeContext(init = {}) {
         const p = Object.fromEntries(new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Tokyo", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23" }).formatToParts(d).map((x) => [x.type, x.value]));
         if (fmt === "M") return String(Number(p.month));
         if (fmt === "HH:mm") return `${p.hour}:${p.minute}`;
+        if (fmt === "M/d HH:mm") return `${Number(p.month)}/${Number(p.day)} ${p.hour}:${p.minute}`;
         const ymd = `${p.year}-${p.month}-${p.day}`;
         return fmt.includes("HH") ? `${ymd} ${p.hour}:${p.minute}:${p.second}` : ymd;
       },
