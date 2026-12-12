@@ -32,6 +32,11 @@ const emails = (g, query) => {
   return r.rows.map((x) => x.email).sort();
 };
 const quota = (g) => JSON.parse(g.env.userProps.get(QUOTA));
+// 残りの人数・回数（サーバーは返さないので、保存された状態から数える）
+const left = (g) => {
+  const q = g.env.userProps.has(QUOTA) ? quota(g) : null;
+  return { people: Math.max(0, 999 - (q ? q.carried + q.nums.length : 0)), searches: Math.max(0, 300 - (q ? q.calls : 0)) };
+};
 const metaOf = (g) => JSON.parse(g.env.cache.get([...g.env.cache.keys()].find((k) => k.startsWith("adb.rosterMeta.v1|"))));
 const chunkKeys = (g) => [...g.env.cache.keys()].filter((k) => k.startsWith("adb.roster.v1|"));
 const sorted = (a) => [...a].sort();
@@ -131,12 +136,14 @@ test("氏・名の列指定で検索できる（結果には氏・名を出さ�
 test("空の検索（検索語なし・値の無い括弧や or や ;）は検索せず、回数にも人数にも数えない。状態も書かない", () => {
   const g = setup(OLD);
   for (const q of ["", "   ", "( )", "or", ";", "and", "( ; ) or", "；"]) {
-    assert.deepEqual(search(g, q), { ok: true, total: 0, rows: [], remaining: { people: 999, searches: 300 }, updatedAt: UPDATED }, JSON.stringify(q));
+    assert.deepEqual(search(g, q), { ok: true, total: 0, rows: [], updatedAt: UPDATED }, JSON.stringify(q));
   }
   assert.equal(g.env.userProps.has(QUOTA), false);
-  assert.equal(search(g, "総務").remaining.searches, 299);
+  search(g, "総務");
+  assert.equal(left(g).searches, 299);
   const before = g.env.userProps.get(QUOTA);
-  assert.deepEqual(search(g, "( )").remaining, { people: 997, searches: 299 }, "今の残りを返す");
+  search(g, "( )");
+  assert.deepEqual(left(g), { people: 997, searches: 299 }, "空の検索は数えない");
   assert.equal(g.env.userProps.get(QUOTA), before);
   g.env.userLockHeld = true;
   assert.equal(search(g, "").ok, true, "ユーザーロックは要らない");
@@ -186,7 +193,8 @@ test("100 件超: total は全体、rows は 100 件。同じ検索を繰り返�
   assert.equal(small.rows.length, 60);
   assert.deepEqual(sorted(small.rows.map((r) => r.email)), sorted(rows.slice(0, 60).map((r) => r.email)));
   assert.equal(search(g, "存在しない").total, 0);
-  assert.deepEqual(a.remaining, { people: 899, searches: 299 });
+  assert.equal("remaining" in a, false, "残りの人数・回数は返さない");
+  assert.equal("remaining" in search(g, "( )"), false);
   assert.equal(a.updatedAt, UPDATED);
 });
 
@@ -275,12 +283,12 @@ test("該当なしの検索は回数に数えず、状態も書かない。た�
   const rows = Array.from({ length: 3000 }, (_, i) => person(i, { department: `課${Math.floor(i / 50)}` }));
   const g = setup(rows);
   let r = search(g, "存在しない");
-  assert.deepEqual([r.ok, r.total, r.rows, r.remaining], [true, 0, [], { people: 999, searches: 300 }]);
+  assert.deepEqual([r.ok, r.total, r.rows, left(g)], [true, 0, [], { people: 999, searches: 300 }]);
   assert.equal(g.env.userProps.get(QUOTA), undefined, "状態を書かない");
   r = search(g, "所属:^課0$");
-  assert.deepEqual(r.remaining, { people: 949, searches: 299 });
+  assert.deepEqual(left(g), { people: 949, searches: 299 });
   r = search(g, "存在しない");
-  assert.deepEqual(r.remaining, { people: 949, searches: 299 }, "当たった後でも 0 件は数えない");
+  assert.deepEqual(left(g), { people: 949, searches: 299 }, "当たった後でも 0 件は数えない");
   for (let d = 1; d <= 20; d++) search(g, `所属:^課${d}$`); // 999 人を超えて上限に
   r = search(g, "存在しない");
   assert.deepEqual([r.ok, r.code, r.total], [false, "SEARCH_LIMIT", undefined]);
@@ -294,15 +302,15 @@ test("999 人: 超えた回は結果が返り、次から SEARCH_LIMIT（rows・
     r = search(g, `所属:^課${d}$`);
     assert.equal(r.ok, true);
     assert.equal(r.rows.length, 50);
-    assert.equal(r.remaining.people, 999 - 50 * (d + 1));
+    assert.equal(left(g).people, 999 - 50 * (d + 1));
   }
-  assert.equal(r.remaining.people, 49);
+  assert.equal(left(g).people, 49);
   r = search(g, "所属:^課0$"); // 重複は数えない（回数は数える）
-  assert.deepEqual(r.remaining, { people: 49, searches: 280 });
+  assert.deepEqual(left(g), { people: 49, searches: 280 });
   r = search(g, "所属:^課19$"); // 1000 人目で超える。この回は返す
   assert.equal(r.ok, true);
   assert.equal(r.rows.length, 50);
-  assert.deepEqual(r.remaining, { people: 0, searches: 279 });
+  assert.deepEqual(left(g), { people: 0, searches: 279 });
   const q = quota(g);
   assert.equal(q.lockedUntil, q.windowEnd);
   assert.equal(q.windowEnd, metaOf(g).expireAt);
@@ -334,17 +342,17 @@ test("300 回: 300 回目は返り、301 回目は拒否。窓の終わり（名
   const g = setup(OLD);
   let r;
   for (let i = 1; i <= 299; i++) { r = search(g, "総務"); assert.equal(r.ok, true); }
-  assert.deepEqual(r.remaining, { people: 997, searches: 1 });
+  assert.deepEqual(left(g), { people: 997, searches: 1 });
   r = search(g, "総務");
   assert.equal(r.ok, true, "300 回目は返る");
-  assert.deepEqual(r.remaining, { people: 997, searches: 0 });
+  assert.deepEqual(left(g), { people: 997, searches: 0 });
   assert.equal(search(g, "総務").code, "SEARCH_LIMIT");
   assert.equal(search(g, "").ok, true, "空の検索は状態を読むだけ");
   // 窓の終わりを過ぎる（名簿のキャッシュも切れて作り直される）
   g.env.timeShift += 21600 * 1000;
   r = search(g, "総務");
   assert.equal(r.ok, true, JSON.stringify(r));
-  assert.deepEqual(r.remaining, { people: 997, searches: 299 });
+  assert.deepEqual(left(g), { people: 997, searches: 299 });
   assert.equal(quota(g).lockedUntil, 0);
 });
 
@@ -356,14 +364,15 @@ test("lockedUntil / windowEnd を過ぎると、名簿の gen が同じでも全
   g.env.userProps.set(QUOTA, JSON.stringify({ ...q, windowEnd: Date.now() - 1, lockedUntil: Date.now() - 1 }));
   const r = search(g, "総務");
   assert.equal(r.ok, true);
-  assert.deepEqual(r.remaining, { people: 997, searches: 299 });
+  assert.deepEqual(left(g), { people: 997, searches: 299 });
   assert.equal(quota(g).windowEnd, metaOf(g).expireAt);
 });
 
 test("窓の途中で名簿が作り直されても（gen が変わる）枠は復活しない（carried に持ち越す）", () => {
   const rows = Array.from({ length: 400 }, (_, i) => person(i, { department: `課${Math.floor(i / 50)}` }));
   const g = setup(rows);
-  assert.equal(search(g, "所属:^課0$").remaining.people, 949);
+  search(g, "所属:^課0$");
+  assert.equal(left(g).people, 949);
   const gen1 = metaOf(g).gen;
   g.env.cache.delete(chunkKeys(g)[0]); // 追い出し → 作り直し（番号が振り直される）
   const r = search(g, "所属:^課0$");
@@ -374,12 +383,13 @@ test("窓の途中で名簿が作り直されても（gen が変わる）枠は�
   assert.equal(q.carried, 50);
   assert.equal(q.gen, gen2);
   assert.equal(q.nums.length, 50, "同じ人でも新しい番号として数える（二重計上は安全側）");
-  assert.equal(r.remaining.people, 999 - 50 - 50);
+  assert.equal(left(g).people, 999 - 50 - 50);
   assert.equal(q.windowEnd, quota(g).windowEnd);
-  assert.equal(r.remaining.searches, 298);
+  assert.equal(left(g).searches, 298);
   // もう一度作り直されても持ち越しは足し合わさる
   g.env.cache.delete(chunkKeys(g)[0]);
-  assert.equal(search(g, "所属:^課1$").remaining.people, 999 - 100 - 50);
+  search(g, "所属:^課1$");
+  assert.equal(left(g).people, 999 - 100 - 50);
 });
 
 test("入力の検証: 4096 バイト超・文字列でない query は QUERY_TOO_LONG。rows・total は返さず、状態も書かない", () => {
@@ -404,7 +414,8 @@ test("ユーザーロックが取れなければ TEMPORARY_ERROR で行を返さ
   assert.deepEqual([r.ok, r.code, r.rows, r.total], [false, "TEMPORARY_ERROR", undefined, undefined]);
   assert.equal(g.env.userProps.has(QUOTA), false);
   g.env.userLockHeld = false;
-  assert.equal(search(g, "総務").remaining.searches, 299);
+  search(g, "総務");
+  assert.equal(left(g).searches, 299);
   assert.equal(g.env.userLockHeld, false, "ロックは解放される");
 });
 

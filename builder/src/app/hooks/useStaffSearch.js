@@ -7,9 +7,9 @@ import { hasScriptRun, searchStaff } from "../../services/gasClient.js";
 import { mockSearchStaff } from "../../services/mockStaffData.js";
 import { createLatestRunner } from "./latestRunner.js";
 
-const IDLE = { status: "idle", rows: [], total: 0, remaining: null, error: null };
+const IDLE = { status: "idle", rows: [], total: 0, error: null };
 
-/** @returns {{ status: "idle"|"loading"|"done"|"error", rows: object[], total: number, remaining: {people:number, searches:number}|null, error: string|null }} */
+/** @returns {{ status: "idle"|"loading"|"done"|"error", rows: object[], total: number, error: string|null }} */
 export function useStaffSearch(query) {
   const [state, setState] = useState(IDLE);
   const runnerRef = useRef(null);
@@ -20,17 +20,17 @@ export function useStaffSearch(query) {
     const q = String(query ?? "").trim();
     if (!q) {
       runner.cancel();
-      setState((prev) => ({ ...IDLE, remaining: prev.remaining }));
+      setState(IDLE);
       return;
     }
     setState((prev) => ({ ...prev, status: "loading", error: null }));
     runner.run(() => (hasScriptRun() ? searchStaff(q) : mockSearchStaff(q)), (result) => {
       if (result.ok) {
-        const { rows, total, remaining } = result.value;
-        setState({ status: "done", rows: rows || [], total: total ?? 0, remaining: remaining ?? null, error: null });
+        const { rows, total } = result.value;
+        setState({ status: "done", rows: rows || [], total: total ?? 0, error: null });
       } else {
-        // 古い結果を出したままにしない（上限に達したときなど）。残り枠だけは前の値を残す。
-        setState((prev) => ({ status: "error", rows: [], total: 0, remaining: prev.remaining, error: result.error?.message || "検索できませんでした" }));
+        // 古い結果を出したままにしない（上限に達したときなど）。
+        setState({ status: "error", rows: [], total: 0, error: result.error?.message || "検索できませんでした" });
       }
     });
   }, [query]);
