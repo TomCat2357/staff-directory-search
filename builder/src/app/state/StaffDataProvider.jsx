@@ -43,7 +43,7 @@ export function StaffDataProvider({ children }) {
   }, []);
 
   const setPageSize = useCallback((value) => {
-    if (parsePageSize(value) !== value) return; // 1〜100 の整数以外は受け付けない
+    if (parsePageSize(value) !== value) return; // 選択肢（10・15・20・50・100）以外は受け付けない
     setPageSizeState(value);
     writeStoredPageSize(value);
   }, []);
