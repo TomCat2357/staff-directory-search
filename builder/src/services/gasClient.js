@@ -95,19 +95,6 @@ export const fetchSharedSheetStatus = () =>
 /** 起動情報 { sheetConfigured, sheetUpdatedAt } を取り直す（手動更新時など）。 */
 export const fetchSharedSheetInfo = async () => toSheetInfo(await fetchSharedSheetStatus());
 
-/** doGet が差し込んだ最後の検索語（サーバーの UserProperties の値）。無ければ ""。 */
-export const readLastQuery = () => {
-  try {
-    const q = typeof window !== "undefined" ? window.__ADB_LAST_QUERY__ : "";
-    return typeof q === "string" ? q : "";
-  } catch {
-    return "";
-  }
-};
-
-/** 最後の検索語をサーバー（利用者ごとの UserProperties）へ保存する。空文字なら消す。失敗は呼び出し側が握る。 */
-export const saveLastQuery = (query) => fetchGasApi("adbSaveLastQuery", { query }, "検索語を保存できませんでした", { quiet: true });
-
 /** doGet が差し込んだアイコンの画像 URL（スクリプトプロパティ ADB_ICON_URL）。無ければ ""。表示用の URL は core/iconUrl.js で決める。 */
 export const readIconUrl = () => {
   try {

@@ -79,7 +79,7 @@ test("お気に入りに </script> や U+2028 を含めても、出力 HTML に�
   const g = load({ fav: favEnvelope([item(evil, evil)]) });
   g.context.doGet({});
   const all = g.env.html.join("");
-  assert.equal(scriptCloseCount(g), 6, "差し込み 6 個の </script> だけ");
+  assert.equal(scriptCloseCount(g), 5, "差し込み 5 個の </script> だけ");
   assert.ok(!all.includes("<script>alert"));
   assert.ok(!/[\u2028\u2029]/.test(all));
   assert.equal(injected(g, "__ADB_FAVORITES__").state.items[0].name, evil, "復号すると元の値");
@@ -119,26 +119,16 @@ test("利用者 ID: メールアドレスを使わず、UserProperties の乱数
   assert.equal(broken.env.userProps.get(UID_PROP), injected(broken, "__ADB_USER_ID__"));
 });
 
-test("最後の検索語: UserProperties に保存し、doGet がページと一緒に渡す（追加の読み出しなし）。空で消える。長すぎ・型違いは保存しない", () => {
+test("最後の検索語は保存しない: doGet は渡さず、以前の版が残した UserProperties の値は消す", () => {
   const LQ = "addressDB.lastQuery.v1";
-  const g = load();
+  const g = loadGas({ props: { ADB_SHARED_SHEET_URL: "https://docs.example.test/x" }, userProps: { [UID_PROP]: UID, [LQ]: "総務" }, active: EMAIL, ss: sheet() });
   g.context.doGet({});
-  assert.equal(injected(g, "__ADB_LAST_QUERY__"), "", "未保存なら空");
-  const evil = "所属:総務 </script><script>alert(1)</script>\u2028";
-  assert.deepEqual(g.call("adbSaveLastQuery", { query: evil }), { ok: true });
-  assert.equal(g.env.userProps.get(LQ), evil);
-  g.env.html.length = 0;
-  g.env.reads = { user: 0, script: 0 };
-  g.context.doGet({});
-  assert.equal(injected(g, "__ADB_LAST_QUERY__"), evil);
-  assert.deepEqual(g.env.reads, { user: 1, script: 1 });
-  assert.ok(!g.env.html.join("").includes("<script>alert"));
-  for (const bad of [undefined, null, {}, { query: 5 }, { query: "あ".repeat(1366) }]) assert.equal(g.call("adbSaveLastQuery", bad).code, "INVALID_ARGUMENT");
-  assert.equal(g.env.userProps.get(LQ), evil, "不正な保存では変えない");
-  assert.equal(g.call("adbSaveLastQuery", { query: "あ".repeat(1365) }).ok, true, "4096 バイトまで");
-  assert.equal(g.call("adbSaveLastQuery", { query: "" }).ok, true);
-  assert.equal(g.env.userProps.has(LQ), false);
-  assert.ok(!g.env.props.has(LQ), "スクリプトプロパティ（全員で共用）には書かない");
+  assert.ok(!g.env.html.join("").includes("__ADB_LAST_QUERY__"));
+  assert.equal(g.env.userProps.has(LQ), false, "残っていた値を消す");
+  assert.equal(typeof g.context.adbSaveLastQuery, "undefined");
+  const fresh = load();
+  fresh.context.doGet({});
+  assert.deepEqual(fresh.env.reads, { user: 1, script: 1 });
 });
 
 test("お気に入りの保存: 利用者 ID が一致しなければ AUTH（保存時には ID を作らない）", () => {

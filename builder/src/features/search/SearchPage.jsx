@@ -5,7 +5,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { useStaffData } from "../../app/state/StaffDataProvider.jsx";
 import { useSetSelection } from "../../app/hooks/useSetSelection.js";
-import { usePersistedQuery } from "../../app/hooks/usePersistedQuery.js";
+import { useSessionQuery } from "../../app/hooks/useSessionQuery.js";
 import { useFavoriteSearches } from "../../app/hooks/useFavoriteSearches.js";
 import { useStaffSearch } from "../../app/hooks/useStaffSearch.js";
 import SearchBar from "./SearchBar.jsx";
@@ -16,8 +16,8 @@ import Pagination from "./Pagination.jsx";
 
 export default function SearchPage() {
   const { pageSize, searchDelayMs, error: dataError } = useStaffData();
-  // 検索ワードはサーバーに保存し、次に開いたときは前回の続きから始める。
-  const { query, setQuery } = usePersistedQuery();
+  // 検索ワードはメモリだけに持つ（設定画面から戻っても残るが、アプリを開き直すと空から始まる）。
+  const { query, setQuery } = useSessionQuery();
   const { status, rows, total, error: searchError } = useStaffSearch(query);
   const { favorites, isFull, addFavorite, removeFavorite, loaded: favoritesLoaded, syncStatus, pending: favoritesPending, retrySync } = useFavoriteSearches();
   // 現在選択中のお気に入りをボタン表示で強調するためのID。
