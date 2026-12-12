@@ -3,7 +3,7 @@ import { PAGE_SIZE_OPTIONS, DEFAULT_PAGE_SIZE } from "./constants.js";
 
 export const PAGE_SIZE_STORAGE_KEY = "AddressDB.pageSize";
 
-/** 値（文字列・数値）が選択肢（10・15・20・50・100）のどれかならその数値を、それ以外は null を返す。 */
+/** 値（文字列・数値）が選択肢（10・15・20・50）のどれかならその数値を、それ以外は null を返す。 */
 export function parsePageSize(input) {
   if (typeof input !== "number" && !(typeof input === "string" && /^\d+$/.test(input))) return null;
   const n = Number(input);

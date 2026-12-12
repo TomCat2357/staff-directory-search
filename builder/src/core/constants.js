@@ -11,7 +11,7 @@ export const MAX_FAVORITE_SEARCHES = 10;
 export const DEFAULT_ADMIN_SCHEDULE_HOUR = 3;
 
 // 検索結果の1ページ表示件数の選択肢（設定画面のプルダウン。既定50件）。
-// サーバーが返す結果が最大 100 件なので、上限もそれに合わせる。
-export const PAGE_SIZE_OPTIONS = [10, 15, 20, 50, 100];
+// サーバーが返す結果が最大 50 件なので、上限もそれに合わせる。
+export const PAGE_SIZE_OPTIONS = [10, 15, 20, 50];
 
 export const DEFAULT_PAGE_SIZE = 50;

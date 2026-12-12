@@ -33,7 +33,7 @@ export default function SearchBar({ query, onCommit, delayMs }) {
       </div>
       <details className="adb-muted">
         <summary style={{ cursor: "pointer" }}>検索のしかた</summary>
-        検索結果が 100 件を超えるときは、ランダムに選んだ 100 件と該当件数を表示します。
+        検索結果が 50 件を超えるときは、ランダムに選んだ 50 件と該当件数を表示します。
         <br />
         単語だけを入力すると全列（氏名・氏・名・mail1・mail2・所属電話番号・所属・役職）が検索対象になります。
         「列名:キーワード」で列を指定できます（列名: 氏名 / 氏（苗字・姓も可） / 名 / mail1 / mail2 / 所属電話番号 / 所属 / 役職）。
