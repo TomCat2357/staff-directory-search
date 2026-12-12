@@ -19,12 +19,15 @@ function adbJsonForScript_(value) {
   });
 }
 
+/** 以前の版の「最後の検索語」（UserProperties）。今は保存せず、起動時に残っていれば消す。 */
+var ADB_LEGACY_LAST_QUERY_PROPERTY = "addressDB.lastQuery.v1";
+
 function adbInjectScript_(name, value) {
   return "<script>window." + name + "=" + adbJsonForScript_(value) + ";</script>";
 }
 
 /**
- * 普段の起動ではブラウザ→サーバーの往復を 0 回にするため、利用者 ID・お気に入り・最後の検索語・起動情報・お知らせをページと一緒に渡す。
+ * 普段の起動ではブラウザ→サーバーの往復を 0 回にするため、利用者 ID・お気に入り・起動情報・お知らせをページと一緒に渡す。
  * プロパティの読み出しは、ユーザープロパティ getProperties() 1 回・スクリプトプロパティ getProperties() 1 回だけ。
  * 指定スプレッドシートの更新日時とお知らせは、キャッシュが切れているとき（数分に 1 回）だけスプレッドシートを開いて読む。
  * どれも失敗しても doGet は止めない（null ならクライアントが RPC で取り直す）。
@@ -54,12 +57,15 @@ function adbDoGet_(e) {
   var iconUrl = "";
   try { iconUrl = scriptProps ? AdbParseIconUrl_(scriptProps[ADB_PROP_ICON_URL]) : ""; } catch (err) { iconUrl = ""; }
 
+  // 以前の版が保存した「最後の検索語」は使わないので、残っていれば消す（残っている利用者の初回だけ書き込みが起きる）。
+  if (userProps && Object.prototype.hasOwnProperty.call(userProps, ADB_LEGACY_LAST_QUERY_PROPERTY)) {
+    try { PropertiesService.getUserProperties().deleteProperty(ADB_LEGACY_LAST_QUERY_PROPERTY); } catch (err) { /* 消せなくても画面は出す */ }
+  }
+
   var out = HtmlService.createHtmlOutputFromFile("Index");
   out.append(adbInjectScript_("__ADB_BOOT__", boot));
   out.append(adbInjectScript_("__ADB_USER_ID__", userId));
   out.append(adbInjectScript_("__ADB_FAVORITES__", favorites));
-  // 最後の検索語（UserProperties。読み出し済みの値から。取れなければ ""）。
-  out.append(adbInjectScript_("__ADB_LAST_QUERY__", userProps ? adbLastQueryFromRaw_(userProps[ADB_LAST_QUERY_PROPERTY]) : ""));
   out.append(adbInjectScript_("__ADB_ICON_URL__", iconUrl));
   // 起動時のお知らせ（指定スプレッドシートの「お知らせ」シート。notice.gs）。掲載期間外・この利用者が「今後表示しない」にしたものは null。
   out.append(adbInjectScript_("__ADB_NOTICE__", scriptProps && userProps ? AdbNoticeFromPropsOrNull_(scriptProps, userProps[ADB_NOTICE_DISMISSED_PROPERTY]) : null));

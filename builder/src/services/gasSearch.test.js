@@ -595,7 +595,7 @@ test("公開関数の監査: 末尾 _ の無いグローバル関数は想定ど
     for (const m of src.matchAll(/^(?:var|let|const)\s+([A-Za-z0-9_$]+)\s*=\s*(?:function|\()/gm)) if (!m[1].endsWith("_")) pub.push(m[1]);
   }
   assert.deepEqual(sorted(pub), sorted([
-    "doGet", "adbSearchStaff", "adbGetSearchRemaining", "adbGetSharedSheetInfo", "adbGetFavoriteSearches", "adbSaveFavoriteSearches", "adbSaveLastQuery", "adbDismissNotice",
+    "doGet", "adbSearchStaff", "adbGetSearchRemaining", "adbGetSharedSheetInfo", "adbGetFavoriteSearches", "adbSaveFavoriteSearches", "adbDismissNotice",
   ]));
   const g = loadGas({});
   for (const name of ["adbGetSharedSheetChunk", "adbGetKekRing", "adbBeginKekRotation", "adbCommitKekRotation"]) assert.equal(typeof g.context[name], "undefined", name);

@@ -22,7 +22,7 @@ var ADB_SEARCH_DAY_MAX_PEOPLE = 500;    // 1 日（日本時間の 0 時区切�
 var ADB_SEARCH_MONTH_MAX_PEOPLE = 2000; // 1 か月（暦の月）に返せる人数の累計
 var ADB_SEARCH_PERIOD_PROPERTY = "addressDB.searchQuotaPeriod.v1";
 var ADB_JST_OFFSET_MS = 9 * 3600 * 1000; // ADB_TZ（Asia/Tokyo）は夏時間が無いので固定でよい
-var ADB_SEARCH_QUERY_MAX_BYTES = 4096; // lastQuery.gs の上限と同じ
+var ADB_SEARCH_QUERY_MAX_BYTES = 4096;
 var ADB_SEARCH_QUOTA_PROPERTY = "addressDB.searchQuota.v1";
 var ADB_SEARCH_LOCK_WAIT_MS = 10000;
 
