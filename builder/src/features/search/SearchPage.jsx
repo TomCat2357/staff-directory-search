@@ -145,7 +145,7 @@ export default function SearchPage() {
           />
           {status === "done" && rows.length === 0 && <div className="adb-card">該当する職員が見つかりませんでした。</div>}
           {rows.length > 0 && (
-            <>
+            <div className={status === "loading" ? "adb-results-stale" : undefined}>
               <Pagination page={page} pageSize={pageSize} total={sorted.length} onPageChange={setPage} />
               <ResultsTable
                 rows={pageRows}
@@ -157,7 +157,7 @@ export default function SearchPage() {
                 allVisibleSelected={allVisibleSelected}
               />
               <Pagination page={page} pageSize={pageSize} total={sorted.length} onPageChange={setPage} />
-            </>
+            </div>
           )}
         </>
       )}

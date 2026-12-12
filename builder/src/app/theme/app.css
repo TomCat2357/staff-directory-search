@@ -21,6 +21,9 @@
  *   .adb-toolbar             結果表上部のツールバー（選択件数・操作ボタン列）
  *   .adb-loading             初回ロード中のブロッキング表示
  *   .adb-refresh-indicator   バックグラウンド更新中の控えめなバッジ
+ *   .adb-searching           検索中の表示（.adb-spinner と文言）
+ *   .adb-spinner             回転するスピナー
+ *   .adb-results-stale       検索中に残っている前の結果（薄く表示）
  *   .adb-overlay             モーダルの背景オーバーレイ（body 直下に portal 描画）
  *   .adb-dialog              モーダル本体パネル
  *   .adb-dialog-header       モーダルのヘッダー（タイトル＋✕）
@@ -468,4 +471,37 @@ a {
   font-size: 13px;
   color: var(--adb-text-muted);
   cursor: pointer;
+}
+
+/* ---- 検索中の表示（ResultsToolbar・SearchPage） ---- */
+.adb-searching {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: 8px;
+  color: var(--adb-primary);
+  font-weight: 600;
+}
+
+.adb-spinner {
+  width: 14px;
+  height: 14px;
+  border: 2px solid var(--adb-primary-border);
+  border-top-color: var(--adb-primary);
+  border-radius: 50%;
+  animation: adb-spin 0.7s linear infinite;
+}
+
+@keyframes adb-spin {
+  to { transform: rotate(360deg); }
+}
+
+/* 動きを減らす設定でも検索中と分かるよう、止めずにゆっくり回す */
+@media (prefers-reduced-motion: reduce) {
+  .adb-spinner { animation-duration: 2s; }
+}
+
+.adb-results-stale {
+  opacity: 0.5;
+  transition: opacity 0.15s;
 }
