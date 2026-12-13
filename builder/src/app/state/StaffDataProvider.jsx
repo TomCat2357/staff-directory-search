@@ -45,13 +45,13 @@ export function StaffDataProvider({ children }) {
   }, []);
 
   const setPageSize = useCallback((value) => {
-    if (parsePageSize(value) !== value) return; // 選択肢（10・15・20・50）以外は受け付けない
+    if (parsePageSize(value) !== value) return; // 選択肢（既定 10・15・20・50）以外は受け付けない
     setPageSizeState(value);
     writeStoredPageSize(value);
   }, []);
 
   const setSearchDelayMs = useCallback((value) => {
-    if (parseSearchDelay(value) !== value) return; // 0〜5000 の整数以外は受け付けない
+    if (parseSearchDelay(value) !== value) return; // 0〜最大（既定 5000）の整数以外は受け付けない
     setSearchDelayMsState(value);
     writeStoredSearchDelay(value);
   }, []);

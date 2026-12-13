@@ -1,9 +1,9 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { useStaffData } from "../../app/state/StaffDataProvider.jsx";
-import { PAGE_SIZE_OPTIONS } from "../../core/constants.js";
+import { getLimits } from "../../core/limits.js";
 import { fetchSharedSheetStatus } from "../../services/gasClient.js";
-import { MIN_SEARCH_DELAY_MS, MAX_SEARCH_DELAY_MS, parseSearchDelay } from "../../core/searchDelay.js";
+import { MIN_SEARCH_DELAY_MS, parseSearchDelay } from "../../core/searchDelay.js";
 import { SEARCH_MODE_AUTO, SEARCH_MODE_BUTTON } from "../../core/searchMode.js";
 import { describeUpdateSchedule } from "../../core/scheduleLabel.js";
 import { THEMES, applyTheme, readStoredTheme } from "../../core/themes.js";
@@ -11,6 +11,7 @@ import { THEMES, applyTheme, readStoredTheme } from "../../core/themes.js";
 export default function SettingsPage() {
   const { sheetInfo, pageSize, setPageSize, searchDelayMs, setSearchDelayMs, searchMode, setSearchMode, error } = useStaffData();
   const autoMode = searchMode === SEARCH_MODE_AUTO;
+  const limits = getLimits();
 
   // 名簿の更新頻度（管理者が指定スプレッドシート側で設定した値）は、設定画面を開いたときに 1 回読む。
   // 取れなければ「取得できませんでした」（他の設定は使える）。
@@ -65,7 +66,7 @@ export default function SettingsPage() {
             value={pageSize}
             onChange={(e) => setPageSize(Number(e.target.value))}
           >
-            {PAGE_SIZE_OPTIONS.map((n) => (
+            {limits.pageSizeOptions.map((n) => (
               <option key={n} value={n}>{n}</option>
             ))}
           </select>
@@ -122,12 +123,12 @@ export default function SettingsPage() {
           <span>ミリ秒</span>
           {delayInvalid && (
             <span role="alert" style={{ color: "var(--adb-danger)" }}>
-              {MIN_SEARCH_DELAY_MS}〜{MAX_SEARCH_DELAY_MS} の整数で入力してください
+              {MIN_SEARCH_DELAY_MS}〜{limits.searchDelayMaxMs} の整数で入力してください
             </span>
           )}
         </div>
         <p className="adb-muted" style={{ marginTop: 8 }}>
-          入力が止まってから検索を送るまでの待ち時間です（既定 800 ミリ秒）。検索の回数には上限があるため、入力のたびには検索しません。
+          入力が止まってから検索を送るまでの待ち時間です（既定 {limits.searchDelayDefaultMs} ミリ秒）。検索の回数には上限があるため、入力のたびには検索しません。
           {!autoMode && "（「検索ボタンで検索」のときは使いません）"}
         </p>
       </section>

@@ -79,7 +79,7 @@ test("お気に入りに </script> や U+2028 を含めても、出力 HTML に�
   const g = load({ fav: favEnvelope([item(evil, evil)]) });
   g.context.doGet({});
   const all = g.env.html.join("");
-  assert.equal(scriptCloseCount(g), 5, "差し込み 5 個の </script> だけ");
+  assert.equal(scriptCloseCount(g), 6, "差し込み 6 個の </script> だけ");
   assert.ok(!all.includes("<script>alert"));
   assert.ok(!/[\u2028\u2029]/.test(all));
   assert.equal(injected(g, "__ADB_FAVORITES__").state.items[0].name, evil, "復号すると元の値");

@@ -6,9 +6,11 @@
 
 import { useDebouncedSearchInput } from "../../app/hooks/useDebouncedSearchInput.js";
 import { SEARCH_MODE_BUTTON } from "../../core/searchMode.js";
+import { getLimits } from "../../core/limits.js";
 
 export default function SearchBar({ query, onCommit, delayMs, mode }) {
   const manual = mode === SEARCH_MODE_BUTTON;
+  const { maxRows } = getLimits();
   const { inputValue, handleChange, handleCompositionStart, handleCompositionEnd, commitNow } =
     useDebouncedSearchInput({ value: query, onCommit, delayMs, manual });
 
@@ -52,7 +54,7 @@ export default function SearchBar({ query, onCommit, delayMs, mode }) {
       </div>
       <details className="adb-muted">
         <summary style={{ cursor: "pointer" }}>検索のしかた</summary>
-        検索結果が 50 件を超えるときは、ランダムに選んだ 50 件と該当件数を表示します。
+        検索結果が {maxRows} 件を超えるときは、ランダムに選んだ {maxRows} 件と該当件数を表示します。
         <br />
         単語だけを入力すると全列（氏名・氏・名・mail1・mail2・所属電話番号・所属・役職）が検索対象になります。
         「列名:キーワード」で列を指定できます（列名: 氏名 / 氏（苗字・姓も可） / 名 / mail1 / mail2 / 所属電話番号 / 所属 / 役職）。
