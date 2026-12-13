@@ -61,10 +61,13 @@ test("不正な値（空・整数でない・範囲外）はその項目だけ�
   assert.equal(limitsOf({ ADB_DEFAULT_PAGE_SIZE: "30" }).defaultPageSize, 50, "選択肢に無い既定は使わない");
 });
 
-test("選択肢は 1 回の人数を超えるものを除く。既定の表示件数は 50、無ければ選択肢の最大", () => {
+test("選択肢のうち 1 回の人数を超える値は 1 回の人数にそろえ、同じ値は 1 つにまとめる。既定の表示件数も 1 回の人数まで", () => {
   assert.deepEqual(limitsOf({ ADB_SEARCH_MAX_ROWS: "20" }), { ...DEF, maxRows: 20, pageSizeOptions: [10, 15, 20], defaultPageSize: 20 });
   assert.deepEqual(limitsOf({ ADB_SEARCH_MAX_ROWS: "5" }).pageSizeOptions, [5]);
-  assert.deepEqual(limitsOf({ ADB_SEARCH_MAX_ROWS: "30", ADB_PAGE_SIZE_OPTIONS: "40,60" }).pageSizeOptions, [10, 15, 20], "全部除かれたら既定の選択肢から");
+  assert.deepEqual(limitsOf({ ADB_SEARCH_MAX_ROWS: "30", ADB_PAGE_SIZE_OPTIONS: "10,20,50,100" }).pageSizeOptions, [10, 20, 30]);
+  assert.deepEqual(limitsOf({ ADB_SEARCH_MAX_ROWS: "30", ADB_PAGE_SIZE_OPTIONS: "40,60" }).pageSizeOptions, [30]);
+  assert.deepEqual(limitsOf({ ADB_PAGE_SIZE_OPTIONS: "20,10,20,10" }).pageSizeOptions, [10, 20], "同じ値は 1 つ");
+  assert.equal(limitsOf({ ADB_SEARCH_MAX_ROWS: "30", ADB_PAGE_SIZE_OPTIONS: "10,100", ADB_DEFAULT_PAGE_SIZE: "100" }).defaultPageSize, 30);
 });
 
 test("検索は上書きした上限に従う（1 回の人数・窓の人数・回数）", () => {
