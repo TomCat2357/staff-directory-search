@@ -13,9 +13,10 @@ import FavoritesBar from "./FavoritesBar.jsx";
 import ResultsToolbar from "./ResultsToolbar.jsx";
 import ResultsTable from "./ResultsTable.jsx";
 import Pagination from "./Pagination.jsx";
+import EmptyResults from "./EmptyResults.jsx";
 
 export default function SearchPage() {
-  const { pageSize, searchDelayMs, error: dataError } = useStaffData();
+  const { pageSize, searchDelayMs, searchMode, error: dataError } = useStaffData();
   // 検索ワードはメモリだけに持つ（設定画面から戻っても残るが、アプリを開き直すと空から始まる）。
   const { query, setQuery } = useSessionQuery();
   const { status, rows, total, error: searchError } = useStaffSearch(query);
@@ -107,7 +108,7 @@ export default function SearchPage() {
 
   return (
     <div>
-      <SearchBar query={query} onCommit={handleQueryCommit} delayMs={searchDelayMs} />
+      <SearchBar query={query} onCommit={handleQueryCommit} delayMs={searchDelayMs} mode={searchMode} />
       {dataError && (
         <div className="adb-card" style={{ color: "var(--adb-danger)", fontSize: 13 }}>
           {dataError}
@@ -134,7 +135,7 @@ export default function SearchPage() {
         onRetry={retrySync}
       />
       {status === "idle" ? (
-        <div className="adb-card">検索語を入力してください。</div>
+        <EmptyResults mode={searchMode} />
       ) : (
         <>
           <ResultsToolbar

@@ -4,11 +4,13 @@ import { useStaffData } from "../../app/state/StaffDataProvider.jsx";
 import { PAGE_SIZE_OPTIONS } from "../../core/constants.js";
 import { fetchSharedSheetStatus } from "../../services/gasClient.js";
 import { MIN_SEARCH_DELAY_MS, MAX_SEARCH_DELAY_MS, parseSearchDelay } from "../../core/searchDelay.js";
+import { SEARCH_MODE_AUTO, SEARCH_MODE_BUTTON } from "../../core/searchMode.js";
 import { describeUpdateSchedule } from "../../core/scheduleLabel.js";
 import { THEMES, applyTheme, readStoredTheme } from "../../core/themes.js";
 
 export default function SettingsPage() {
-  const { sheetInfo, pageSize, setPageSize, searchDelayMs, setSearchDelayMs, error } = useStaffData();
+  const { sheetInfo, pageSize, setPageSize, searchDelayMs, setSearchDelayMs, searchMode, setSearchMode, error } = useStaffData();
+  const autoMode = searchMode === SEARCH_MODE_AUTO;
 
   // 名簿の更新頻度（管理者が指定スプレッドシート側で設定した値）は、設定画面を開いたときに 1 回読む。
   // 取れなければ「取得できませんでした」（他の設定は使える）。
@@ -72,6 +74,34 @@ export default function SettingsPage() {
       </section>
 
       <section style={{ marginBottom: 24 }}>
+        <div id="adb-search-mode-label" style={{ fontWeight: 600, marginBottom: 8 }}>検索のしかた</div>
+        <div role="radiogroup" aria-labelledby="adb-search-mode-label" className="adb-col" style={{ gap: 6 }}>
+          {[
+            { id: SEARCH_MODE_AUTO, label: "自動で検索", desc: "入力が止まると自動で検索します（下の「検索の遅延」の時間だけ待ちます）。" },
+            { id: SEARCH_MODE_BUTTON, label: "検索ボタンで検索", desc: "「検索」ボタンか Enter キーを押したときだけ検索します。入力の途中で検索しないので、検索の回数の上限を使いにくくなります。" },
+          ].map((m) => (
+            <label key={m.id} style={{ display: "flex", gap: 8, alignItems: "flex-start", cursor: "pointer" }}>
+              <input
+                type="radio"
+                name="adb-search-mode"
+                value={m.id}
+                checked={searchMode === m.id}
+                onChange={() => setSearchMode(m.id)}
+                style={{ marginTop: 3 }}
+              />
+              <span>
+                {m.label}
+                <span className="adb-muted" style={{ display: "block", fontSize: 13 }}>{m.desc}</span>
+              </span>
+            </label>
+          ))}
+        </div>
+        <p className="adb-muted" style={{ marginTop: 8 }}>
+          この端末に覚えます。どちらのしかたでも、Enter キーですぐに検索できます。
+        </p>
+      </section>
+
+      <section style={{ marginBottom: 24 }}>
         <div style={{ fontWeight: 600, marginBottom: 8 }}>検索の遅延</div>
         <div className="adb-row">
           <input
@@ -81,6 +111,7 @@ export default function SettingsPage() {
             style={{ width: 120 }}
             aria-label="検索の遅延（ミリ秒）"
             aria-invalid={delayInvalid}
+            disabled={!autoMode}
             value={delayDraft ?? String(searchDelayMs)}
             onChange={(e) => setDelayDraft(e.target.value)}
             onBlur={commitDelay}
@@ -97,6 +128,7 @@ export default function SettingsPage() {
         </div>
         <p className="adb-muted" style={{ marginTop: 8 }}>
           入力が止まってから検索を送るまでの待ち時間です（既定 800 ミリ秒）。検索の回数には上限があるため、入力のたびには検索しません。
+          {!autoMode && "（「検索ボタンで検索」のときは使いません）"}
         </p>
       </section>
 

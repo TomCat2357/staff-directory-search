@@ -1,11 +1,23 @@
 // 検索バー。IME変換中はコミットしない（useDebouncedSearchInput 側で対応済み）。
-// 入力が止まってから（設定の遅延ミリ秒後に）サーバーで検索する（検索ボタンは無い）。空欄では検索しない。
+// 検索のモード（設定画面で選ぶ）:
+// - 自動: 入力が止まってから（設定の遅延ミリ秒後に）サーバーで検索する。
+// - 検索ボタン: 「検索」ボタンか Enter キーを押したときだけ検索する。
+// どちらのモードでも Enter キーですぐに検索できる（IME の変換確定の Enter は除く）。空欄では検索しない。
 
 import { useDebouncedSearchInput } from "../../app/hooks/useDebouncedSearchInput.js";
+import { SEARCH_MODE_BUTTON } from "../../core/searchMode.js";
 
-export default function SearchBar({ query, onCommit, delayMs }) {
+export default function SearchBar({ query, onCommit, delayMs, mode }) {
+  const manual = mode === SEARCH_MODE_BUTTON;
   const { inputValue, handleChange, handleCompositionStart, handleCompositionEnd, commitNow } =
-    useDebouncedSearchInput({ value: query, onCommit, delayMs });
+    useDebouncedSearchInput({ value: query, onCommit, delayMs, manual });
+
+  const handleKeyDown = (e) => {
+    // 変換確定の Enter（isComposing / keyCode 229）では検索しない。
+    if (e.key !== "Enter" || e.nativeEvent.isComposing || e.keyCode === 229) return;
+    e.preventDefault();
+    commitNow();
+  };
 
   const handleClear = () => {
     handleChange("");
@@ -24,10 +36,17 @@ export default function SearchBar({ query, onCommit, delayMs }) {
           onChange={(e) => handleChange(e.target.value)}
           onCompositionStart={handleCompositionStart}
           onCompositionEnd={(e) => handleCompositionEnd(e.target.value)}
+          onKeyDown={handleKeyDown}
+          aria-label="検索語"
         />
         {inputValue && (
           <button type="button" className="adb-btn adb-btn-sm" onClick={handleClear} aria-label="検索条件をクリア">
             ×
+          </button>
+        )}
+        {manual && (
+          <button type="button" className="adb-btn adb-btn-primary" onClick={commitNow}>
+            検索
           </button>
         )}
       </div>

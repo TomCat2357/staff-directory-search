@@ -2,7 +2,8 @@ import { useEffect, useRef, useState } from "react";
 
 // 検索バー用の遅延コミットフック。入力表示は即時、検索実行（onCommit）だけを遅延する。
 // IME 変換中（compositionstart〜compositionend）はスケジュールせず、確定時にのみ実行する。
-export function useDebouncedSearchInput({ value, onCommit, delayMs = 0 }) {
+// manual が true（検索ボタンのモード）のときは自動では実行せず、commitNow を呼んだときだけ実行する。
+export function useDebouncedSearchInput({ value, onCommit, delayMs = 0, manual = false }) {
   const [inputValue, setInputValue] = useState(value);
   const composingRef = useRef(false);
   const timerRef = useRef(null);
@@ -46,6 +47,7 @@ export function useDebouncedSearchInput({ value, onCommit, delayMs = 0 }) {
       clearTimeout(timerRef.current);
       timerRef.current = null;
     }
+    if (manual) return;
     const delay = Number(delayMs) > 0 ? Number(delayMs) : 0;
     if (delay <= 0) {
       commit(next);
