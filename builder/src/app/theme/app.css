@@ -261,6 +261,16 @@ a {
   color: var(--adb-text);
 }
 
+.adb-input:disabled {
+  cursor: not-allowed;
+  color: var(--adb-text-muted, inherit);
+}
+
+/* 使わない設定の欄（例: 「検索ボタンで検索」のときの「検索の遅延」）をグレーアウトする */
+.adb-section-disabled {
+  opacity: 0.5;
+}
+
 .adb-input:focus {
   outline: none;
   border-color: var(--adb-primary);
