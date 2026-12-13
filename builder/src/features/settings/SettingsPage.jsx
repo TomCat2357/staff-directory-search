@@ -102,7 +102,8 @@ export default function SettingsPage() {
         </p>
       </section>
 
-      <section style={{ marginBottom: 24 }}>
+      {/* 「検索ボタンで検索」のときは遅延を使わないので、欄ごとグレーアウトする（入力もできない） */}
+      <section className={autoMode ? undefined : "adb-section-disabled"} aria-disabled={!autoMode} style={{ marginBottom: 24 }}>
         <div style={{ fontWeight: 600, marginBottom: 8 }}>検索の遅延</div>
         <div className="adb-row">
           <input
