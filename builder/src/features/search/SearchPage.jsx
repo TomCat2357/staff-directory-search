@@ -1,5 +1,5 @@
 // 検索画面。SearchBar・ResultsToolbar・ResultsTable・Pagination を束ねる。
-// 検索はサーバーで行い（useStaffSearch）、返ってきた最大 50 件を、この画面でソート・ページング・選択・コピーする。
+// 検索はサーバーで行い（useStaffSearch）、返ってきた最大 50 件（既定。スクリプトプロパティ ADB_SEARCH_MAX_ROWS で変えられる）を、この画面でソート・ページング・選択・コピーする。
 // 名簿はブラウザに持たないので、お気に入りの件数も出さない（検索語の定義だけを持つ）。
 
 import { useEffect, useMemo, useState } from "react";

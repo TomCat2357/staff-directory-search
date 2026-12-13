@@ -67,6 +67,8 @@ function adbDoGet_(e) {
   out.append(adbInjectScript_("__ADB_USER_ID__", userId));
   out.append(adbInjectScript_("__ADB_FAVORITES__", favorites));
   out.append(adbInjectScript_("__ADB_ICON_URL__", iconUrl));
+  // 1 回の検索の人数・表示件数の選択肢・検索の遅延（limits.gs。既定値をスクリプトプロパティで上書きできる）。読めなければ既定値。
+  out.append(adbInjectScript_("__ADB_LIMITS__", AdbClientLimits_(AdbLimitsFromProps_(scriptProps))));
   // 起動時のお知らせ（指定スプレッドシートの「お知らせ」シート。notice.gs）。掲載期間外・この利用者が「今後表示しない」にしたものは null。
   out.append(adbInjectScript_("__ADB_NOTICE__", scriptProps && userProps ? AdbNoticeFromPropsOrNull_(scriptProps, userProps[ADB_NOTICE_DISMISSED_PROPERTY]) : null));
   AdbApplyFavicon_(out, iconUrl); // 設定できなくても画面は出す

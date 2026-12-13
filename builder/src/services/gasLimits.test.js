@@ -1,0 +1,129 @@
+// gas/limits.gs: 検索の上限と画面の選択肢。既定値はコードに埋め込み、スクリプトプロパティで上書きでき、不正な値は既定値に戻す。
+import test from "node:test";
+import assert from "node:assert/strict";
+import { loadGas, loadSheet, makeFakeSpreadsheet } from "./gasHarness.js";
+import { DEFAULT_LIMITS } from "../core/limits.js";
+
+const URL = "https://docs.google.com/spreadsheets/d/abc123/edit";
+const QUOTA = "addressDB.searchQuota.v1";
+const writer = loadSheet({});
+const person = (i, extra = {}) => ({
+  family: `氏${i}`, given: `名${i}`, name: `氏${i}　名${i}`, email: `s${i}@city.example.jp`, email2: "", department: "総務課", title: "", phone: `011-${i}`,
+  emails: [`s${i}@city.example.jp`], ...extra,
+});
+const setup = (rows, props = {}) => {
+  const g = loadGas({ props: { ADB_SHARED_SHEET_URL: URL, ...props }, active: "user@city.example.jp" });
+  const grid = writer.call("AdbSheetHeaderRows_", "2026-04-01 09:00:00").concat(writer.call("AdbStaffRowsToGrid_", rows));
+  grid[0][3] = "2026-04-01T00:00:10.000Z";
+  g.env.ss.addSheet("職員情報", grid);
+  return g;
+};
+const limitsOf = (props) => loadGas({}).call("AdbLimitsFromProps_", props);
+const DEF = {
+  maxRows: 50, windowMaxPeople: 500, windowMaxCalls: 300, dayMaxPeople: 500, monthMaxPeople: 2000,
+  pageSizeOptions: [10, 15, 20, 50], defaultPageSize: 50, searchDelayMaxMs: 5000, searchDelayDefaultMs: 800,
+};
+
+test("既定値は今の値のまま（プロパティ未設定・null）。画面側の既定値とも一致する", () => {
+  assert.deepEqual(limitsOf({}), DEF);
+  assert.deepEqual(limitsOf(null), DEF);
+  const g = loadGas({});
+  const client = g.call("AdbClientLimits_", g.call("AdbLimitsFromProps_", {}));
+  assert.deepEqual(client, JSON.parse(JSON.stringify(DEFAULT_LIMITS)));
+});
+
+test("スクリプトプロパティで上書きできる（全角数字・空白・区切りの揺れは可）", () => {
+  assert.deepEqual(limitsOf({
+    ADB_SEARCH_MAX_ROWS: "100", ADB_SEARCH_WINDOW_MAX_PEOPLE: " 800 ", ADB_SEARCH_WINDOW_MAX_CALLS: "１０００",
+    ADB_SEARCH_DAY_MAX_PEOPLE: "700", ADB_SEARCH_MONTH_MAX_PEOPLE: "5000",
+    ADB_PAGE_SIZE_OPTIONS: "100, 25 50、25", ADB_DEFAULT_PAGE_SIZE: "25",
+    ADB_SEARCH_DELAY_MAX_MS: "10000", ADB_SEARCH_DELAY_DEFAULT_MS: "1500",
+  }), {
+    maxRows: 100, windowMaxPeople: 800, windowMaxCalls: 1000, dayMaxPeople: 700, monthMaxPeople: 5000,
+    pageSizeOptions: [25, 50, 100], defaultPageSize: 25, searchDelayMaxMs: 10000, searchDelayDefaultMs: 1500,
+  });
+});
+
+test("不正な値（空・整数でない・範囲外）はその項目だけ既定値", () => {
+  for (const bad of ["", " ", "abc", "1.5", "-1", "0", "1e3", "999999999999"]) {
+    assert.deepEqual(limitsOf({
+      ADB_SEARCH_MAX_ROWS: bad, ADB_SEARCH_WINDOW_MAX_PEOPLE: bad, ADB_SEARCH_WINDOW_MAX_CALLS: bad,
+      ADB_SEARCH_DAY_MAX_PEOPLE: bad, ADB_SEARCH_MONTH_MAX_PEOPLE: bad, ADB_PAGE_SIZE_OPTIONS: bad, ADB_DEFAULT_PAGE_SIZE: bad,
+    }), DEF, bad);
+  }
+  assert.equal(limitsOf({ ADB_SEARCH_MAX_ROWS: "201" }).maxRows, 50, "1 回の人数は 200 まで");
+  assert.equal(limitsOf({ ADB_SEARCH_WINDOW_MAX_PEOPLE: "1001" }).windowMaxPeople, 500, "窓の人数は UserProperties に収まる 1000 まで");
+  assert.equal(limitsOf({ ADB_SEARCH_DELAY_MAX_MS: "60001" }).searchDelayMaxMs, 5000);
+  assert.equal(limitsOf({ ADB_SEARCH_DELAY_MAX_MS: "0", ADB_SEARCH_DELAY_DEFAULT_MS: "" }).searchDelayDefaultMs, 0, "既定が最大を超えれば最大");
+  assert.deepEqual(limitsOf({ ADB_PAGE_SIZE_OPTIONS: "10,x,20" }).pageSizeOptions, [10, 15, 20, 50], "1 つでも不正なら既定の選択肢");
+  assert.deepEqual(limitsOf({ ADB_PAGE_SIZE_OPTIONS: "1,2,3,4,5,6,7,8,9,10,11" }).pageSizeOptions, [10, 15, 20, 50], "11 個以上は不正");
+  assert.equal(limitsOf({ ADB_DEFAULT_PAGE_SIZE: "30" }).defaultPageSize, 50, "選択肢に無い既定は使わない");
+});
+
+test("選択肢は 1 回の人数を超えるものを除く。既定の表示件数は 50、無ければ選択肢の最大", () => {
+  assert.deepEqual(limitsOf({ ADB_SEARCH_MAX_ROWS: "20" }), { ...DEF, maxRows: 20, pageSizeOptions: [10, 15, 20], defaultPageSize: 20 });
+  assert.deepEqual(limitsOf({ ADB_SEARCH_MAX_ROWS: "5" }).pageSizeOptions, [5]);
+  assert.deepEqual(limitsOf({ ADB_SEARCH_MAX_ROWS: "30", ADB_PAGE_SIZE_OPTIONS: "40,60" }).pageSizeOptions, [10, 15, 20], "全部除かれたら既定の選択肢から");
+});
+
+test("検索は上書きした上限に従う（1 回の人数・窓の人数・回数）", () => {
+  const rows = Array.from({ length: 300 }, (_, i) => person(i, { department: `課${Math.floor(i / 50)}` }));
+  const g = setup(rows, { ADB_SEARCH_MAX_ROWS: "20", ADB_SEARCH_WINDOW_MAX_PEOPLE: "40", ADB_SEARCH_WINDOW_MAX_CALLS: "100" });
+  let r = g.call("adbSearchStaff", { query: "所属:^課0$" });
+  assert.deepEqual([r.ok, r.total, r.rows.length], [true, 50, 20]);
+  assert.equal(g.call("adbGetSearchRemaining").windowPeople, 20);
+  r = g.call("adbSearchStaff", { query: "所属:^課1$" }); // 40 人に達する。この回は返す
+  assert.equal(r.ok, true);
+  r = g.call("adbSearchStaff", { query: "所属:^課2$" });
+  assert.equal(r.code, "SEARCH_LIMIT");
+  assert.ok(JSON.parse(g.env.userProps.get(QUOTA)).lockedUntil > 0);
+
+  const g2 = setup(rows, { ADB_SEARCH_WINDOW_MAX_CALLS: "2" });
+  assert.equal(g2.call("adbSearchStaff", { query: "氏1" }).ok, true);
+  assert.equal(g2.call("adbSearchStaff", { query: "氏1" }).ok, true, "2 回目は返る");
+  assert.equal(g2.call("adbSearchStaff", { query: "氏1" }).code, "SEARCH_LIMIT");
+  assert.equal(g2.call("adbGetSearchRemaining").searches, 0);
+});
+
+test("検索は上書きした 1 日の上限に従う。不正な値なら既定（500 人）", () => {
+  const rows = Array.from({ length: 300 }, (_, i) => person(i, { department: `課${Math.floor(i / 50)}` }));
+  const g = setup(rows, { ADB_SEARCH_DAY_MAX_PEOPLE: "60" });
+  assert.equal(g.call("adbSearchStaff", { query: "所属:^課0$" }).ok, true);
+  assert.equal(g.call("adbSearchStaff", { query: "所属:^課1$" }).ok, true, "60 人に達する回は返す");
+  assert.equal(g.call("adbSearchStaff", { query: "所属:^課2$" }).code, "SEARCH_LIMIT");
+
+  const g2 = setup(rows, { ADB_SEARCH_DAY_MAX_PEOPLE: "たくさん" });
+  for (let d = 0; d < 6; d++) assert.equal(g2.call("adbSearchStaff", { query: `所属:^課${d}$` }).ok, true);
+  assert.deepEqual([g2.call("adbGetSearchRemaining").dayPeople], [200]);
+});
+
+test("検索のスクリプトプロパティの読み出しは 1 回（シートの設定と上限を同じ読み出しから作る）", () => {
+  const g = setup([person(1)]);
+  g.call("adbSearchStaff", { query: "総務" }); // 名簿の構築
+  const before = g.env.reads.script;
+  g.call("adbSearchStaff", { query: "総務" });
+  assert.equal(g.env.reads.script - before, 1);
+});
+
+test("doGet は画面の分だけ（1 回の人数・選択肢・遅延）を __ADB_LIMITS__ として渡す。窓・日・月の上限は渡さない", () => {
+  const ss = makeFakeSpreadsheet();
+  ss.addSheet("職員情報", [["取得日時", "2026-04-01 09:00:00", "更新日時", "2026-04-01T00:00:00.000Z", "自動更新", "none", ""], ["氏名"], ["田中"]]);
+  const g = loadGas({ props: { ADB_SHARED_SHEET_URL: URL, ADB_PAGE_SIZE_OPTIONS: "10,30", ADB_DEFAULT_PAGE_SIZE: "30", ADB_SEARCH_DAY_MAX_PEOPLE: "100" }, ss });
+  g.context.doGet({});
+  assert.deepEqual(g.env.reads.script, 1);
+  const h = g.env.html.find((x) => x.includes("window.__ADB_LIMITS__="));
+  const v = JSON.parse(h.match(/window\.__ADB_LIMITS__=(.*?);<\/script>/s)[1]);
+  assert.deepEqual(v, { maxRows: 50, pageSizeOptions: [10, 30], defaultPageSize: 30, searchDelayMaxMs: 5000, searchDelayDefaultMs: 800 });
+});
+
+test("窓の上限を途中で下げると、すでに超えている利用者はその窓の終わりまで止まる（残りも 0）", () => {
+  const rows = Array.from({ length: 300 }, (_, i) => person(i, { department: `課${Math.floor(i / 50)}` }));
+  const g = setup(rows);
+  assert.equal(g.call("adbSearchStaff", { query: "所属:^課0$" }).ok, true);
+  assert.equal(g.call("adbSearchStaff", { query: "所属:^課1$" }).ok, true); // 100 人
+  g.env.props.set("ADB_SEARCH_WINDOW_MAX_PEOPLE", "80");
+  assert.equal(g.call("adbSearchStaff", { query: "所属:^課2$" }).code, "SEARCH_LIMIT");
+  assert.deepEqual([g.call("adbGetSearchRemaining").windowPeople, g.call("adbGetSearchRemaining").searches], [0, 0]);
+  g.env.props.set("ADB_SEARCH_WINDOW_MAX_PEOPLE", "200"); // 戻せば（記録した解除時刻が無いので）続けられる
+  assert.equal(g.call("adbSearchStaff", { query: "所属:^課2$" }).ok, true);
+});
