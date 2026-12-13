@@ -1,7 +1,7 @@
 /**
  * 設定と起動情報の Context Provider。名簿はブラウザのメモリにも端末にも置かない（検索はサーバーで行う。services/gasClient.js の searchStaff）。
  *
- * 持つのは、この端末の設定（表示件数・検索の遅延。localStorage）と、起動情報（指定スプレッドシートの有無と更新日時）だけ。
+ * 持つのは、この端末の設定（表示件数・検索の遅延・検索のモード。localStorage）と、起動情報（指定スプレッドシートの有無と更新日時）だけ。
  * 起動情報は doGet が差し込んだ値（readBootInfo）を使い、無ければ fetchSharedSheetInfo で取る。
  * 指定スプレッドシートの URL が未設定・情報が取れないときは、理由を error に出す。
  */
@@ -9,6 +9,7 @@
 import { createContext, useCallback, useContext, useEffect, useState } from "react";
 import { parsePageSize, readStoredPageSize, writeStoredPageSize } from "../../core/pageSize.js";
 import { parseSearchDelay, readStoredSearchDelay, writeStoredSearchDelay } from "../../core/searchDelay.js";
+import { parseSearchMode, readStoredSearchMode, writeStoredSearchMode } from "../../core/searchMode.js";
 import { hasScriptRun, fetchSharedSheetInfo, readBootInfo } from "../../services/gasClient.js";
 import { toSheetInfo } from "../../core/sheetUrl.js";
 
@@ -26,6 +27,7 @@ export function StaffDataProvider({ children }) {
   const [sheetInfo, setSheetInfo] = useState(initialSheetInfo);
   const [pageSize, setPageSizeState] = useState(readStoredPageSize);
   const [searchDelayMs, setSearchDelayMsState] = useState(readStoredSearchDelay);
+  const [searchMode, setSearchModeState] = useState(readStoredSearchMode);
   const [error, setError] = useState(() => (sheetInfo.sheetConfigured || !hasScriptRun() ? null : NOT_CONFIGURED_MESSAGE));
 
   // 起動情報が差し込まれていないときだけ、サーバーへ取りに行く。
@@ -54,7 +56,13 @@ export function StaffDataProvider({ children }) {
     writeStoredSearchDelay(value);
   }, []);
 
-  const value = { sheetInfo, pageSize, setPageSize, searchDelayMs, setSearchDelayMs, error };
+  const setSearchMode = useCallback((value) => {
+    if (parseSearchMode(value) !== value) return; // "auto"・"button" 以外は受け付けない
+    setSearchModeState(value);
+    writeStoredSearchMode(value);
+  }, []);
+
+  const value = { sheetInfo, pageSize, setPageSize, searchDelayMs, setSearchDelayMs, searchMode, setSearchMode, error };
   return <StaffDataContext.Provider value={value}>{children}</StaffDataContext.Provider>;
 }
 

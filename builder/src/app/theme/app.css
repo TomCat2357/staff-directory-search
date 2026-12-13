@@ -24,6 +24,7 @@
  *   .adb-searching           検索中の表示（.adb-spinner と文言）
  *   .adb-spinner             回転するスピナー
  *   .adb-results-stale       検索中に残っている前の結果（薄く表示）
+ *   .adb-empty-results       検索前の空の一覧（薄い列見出し＋点線の枠の案内文）
  *   .adb-overlay             モーダルの背景オーバーレイ（body 直下に portal 描画）
  *   .adb-dialog              モーダル本体パネル
  *   .adb-dialog-header       モーダルのヘッダー（タイトル＋✕）
@@ -504,4 +505,30 @@ a {
 .adb-results-stale {
   opacity: 0.5;
   transition: opacity 0.15s;
+}
+
+.adb-empty-results .adb-table thead th {
+  position: static;
+  color: var(--adb-text-faint);
+}
+
+.adb-empty-results-body {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 160px;
+  margin-top: 8px;
+  padding: 24px 16px;
+  border: 2px dashed var(--adb-border-strong);
+  border-radius: var(--adb-radius-md);
+  color: var(--adb-text-muted);
+  font-size: 14px;
+  text-align: center;
+}
+
+.adb-empty-results-icon {
+  font-size: 28px;
+  opacity: 0.6;
 }

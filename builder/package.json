@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "test": "node --test src/app/hooks/favoriteSync.test.js src/app/hooks/favoriteStore.test.js src/app/hooks/latestRunner.test.js src/app/state/favoriteNoPersist.test.js src/app/legacyCleanup.test.js src/core/scheduleLabel.test.js src/core/iconUrl.test.js src/core/themes.test.js src/core/pageSize.test.js src/core/searchDelay.test.js src/services/gasSheetRead.test.js src/services/sheetScript.test.js src/services/gasClientSheet.test.js src/services/gasSearch.test.js src/services/gasDoGet.test.js src/services/notice.test.js",
+    "test": "node --test src/app/hooks/favoriteSync.test.js src/app/hooks/favoriteStore.test.js src/app/hooks/latestRunner.test.js src/app/state/favoriteNoPersist.test.js src/app/legacyCleanup.test.js src/core/scheduleLabel.test.js src/core/iconUrl.test.js src/core/themes.test.js src/core/pageSize.test.js src/core/searchDelay.test.js src/core/searchMode.test.js src/services/gasSheetRead.test.js src/services/sheetScript.test.js src/services/gasClientSheet.test.js src/services/gasSearch.test.js src/services/gasDoGet.test.js src/services/notice.test.js",
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview"
