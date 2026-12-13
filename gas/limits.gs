@@ -6,17 +6,18 @@
  * 未設定・空・不正な値（整数でない・範囲外など）のときは、その項目だけ既定値を使う（エラーにはしない）。
  *
  *   名前                           既定          範囲
- *   ADB_SEARCH_MAX_ROWS            50            1〜200     1 回の検索で返す人数
- *   ADB_SEARCH_WINDOW_MAX_PEOPLE   500           1〜1000    窓（名簿キャッシュの有効な間）に表示できる人数（重複なし）
+ *   ADB_SEARCH_MAX_ROWS            50            1 以上     1 回の検索で返す人数（上限なし）
+ *   ADB_SEARCH_WINDOW_MAX_PEOPLE   500           1 以上     窓（名簿キャッシュの有効な間）に表示できる人数（重複なし。上限なし）
  *   ADB_SEARCH_WINDOW_MAX_CALLS    300           1〜100000  窓の間の検索回数
  *   ADB_SEARCH_DAY_MAX_PEOPLE      500           1〜1000000 1 日（日本時間の 0 時区切り）に表示できる人数の累計
  *   ADB_SEARCH_MONTH_MAX_PEOPLE    2000          1〜1000000 1 か月（暦の月）に表示できる人数の累計
- *   ADB_PAGE_SIZE_OPTIONS          10,15,20,50   1 ページの表示件数の選択肢（カンマ・空白区切りの整数。1〜ADB_SEARCH_MAX_ROWS、10 個まで）
+ *   ADB_PAGE_SIZE_OPTIONS          10,15,20,50   1 ページの表示件数の選択肢（カンマ・空白区切りの整数。1 以上、10 個まで）
  *   ADB_DEFAULT_PAGE_SIZE          50            1 ページの表示件数の既定（選択肢のどれか）
  *   ADB_SEARCH_DELAY_MAX_MS        5000          0〜60000   検索の遅延（ミリ秒）として入力できる最大
  *   ADB_SEARCH_DELAY_DEFAULT_MS    800           0〜最大    検索の遅延の既定
  *
- * 範囲の上限の理由: 窓ごとの人数は、返した番号を UserProperties（1 値 9KB）に覚えるため 1000 まで（1 回の人数 200 を足しても収まる）。
+ * 1 回の人数・窓ごとの人数には上限を設けない（9 桁まで）。ただし窓の中で返した番号は UserProperties（1 値 9KB）に覚えるので、
+ * 窓ごとの人数＋1 回の人数がおよそ 1,000 を超えると、名簿の大きさによっては記録できず、検索がエラーになることがある。
  * 選択肢は、1 回の検索で返る人数より多いものを除く。全部除かれたら既定の選択肢（それも全部除かれるなら [1 回の人数]）。
  * 表示件数の既定が選択肢に無ければ、既定の 50 が選択肢にあればそれを、無ければ選択肢の最大を使う。
  * 検索の遅延の既定が最大を超えるときは、最大を既定にする。
@@ -44,6 +45,7 @@ var ADB_PROP_DEFAULT_PAGE_SIZE = "ADB_DEFAULT_PAGE_SIZE";
 var ADB_PROP_SEARCH_DELAY_MAX_MS = "ADB_SEARCH_DELAY_MAX_MS";
 var ADB_PROP_SEARCH_DELAY_DEFAULT_MS = "ADB_SEARCH_DELAY_DEFAULT_MS";
 var ADB_PAGE_SIZE_OPTIONS_MAX_COUNT = 10;
+var ADB_LIMIT_NO_MAX = 999999999; // 上限を設けない項目（AdbLimitInt_ が読める 9 桁まで）
 
 /** 値（文字列・数値）を整数として読む。全角数字・前後の空白は可。min〜max の整数でなければ null。 */
 function AdbLimitInt_(raw, min, max) {
@@ -75,13 +77,13 @@ function AdbLimitsFromProps_(props) {
   var p = props || {};
   var D = ADB_LIMIT_DEFAULTS;
   var pick = function(v, d) { return v === null ? d : v; };
-  var maxRows = pick(AdbLimitInt_(p[ADB_PROP_SEARCH_MAX_ROWS], 1, 200), D.maxRows);
+  var maxRows = pick(AdbLimitInt_(p[ADB_PROP_SEARCH_MAX_ROWS], 1, ADB_LIMIT_NO_MAX), D.maxRows);
 
   var withinRows = function(list) { return list.filter(function(n) { return n <= maxRows; }); };
-  var options = withinRows(AdbLimitIntList_(p[ADB_PROP_PAGE_SIZE_OPTIONS], 1, 200) || []);
+  var options = withinRows(AdbLimitIntList_(p[ADB_PROP_PAGE_SIZE_OPTIONS], 1, ADB_LIMIT_NO_MAX) || []);
   if (!options.length) options = withinRows(D.pageSizeOptions);
   if (!options.length) options = [maxRows];
-  var defaultPageSize = AdbLimitInt_(p[ADB_PROP_DEFAULT_PAGE_SIZE], 1, 200);
+  var defaultPageSize = AdbLimitInt_(p[ADB_PROP_DEFAULT_PAGE_SIZE], 1, ADB_LIMIT_NO_MAX);
   if (defaultPageSize === null || options.indexOf(defaultPageSize) < 0) {
     defaultPageSize = options.indexOf(D.defaultPageSize) >= 0 ? D.defaultPageSize : options[options.length - 1];
   }
@@ -92,7 +94,7 @@ function AdbLimitsFromProps_(props) {
 
   return {
     maxRows: maxRows,
-    windowMaxPeople: pick(AdbLimitInt_(p[ADB_PROP_SEARCH_WINDOW_MAX_PEOPLE], 1, 1000), D.windowMaxPeople),
+    windowMaxPeople: pick(AdbLimitInt_(p[ADB_PROP_SEARCH_WINDOW_MAX_PEOPLE], 1, ADB_LIMIT_NO_MAX), D.windowMaxPeople),
     windowMaxCalls: pick(AdbLimitInt_(p[ADB_PROP_SEARCH_WINDOW_MAX_CALLS], 1, 100000), D.windowMaxCalls),
     dayMaxPeople: pick(AdbLimitInt_(p[ADB_PROP_SEARCH_DAY_MAX_PEOPLE], 1, 1000000), D.dayMaxPeople),
     monthMaxPeople: pick(AdbLimitInt_(p[ADB_PROP_SEARCH_MONTH_MAX_PEOPLE], 1, 1000000), D.monthMaxPeople),

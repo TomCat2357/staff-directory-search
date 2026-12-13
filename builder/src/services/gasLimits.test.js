@@ -51,8 +51,9 @@ test("不正な値（空・整数でない・範囲外）はその項目だけ�
       ADB_SEARCH_DAY_MAX_PEOPLE: bad, ADB_SEARCH_MONTH_MAX_PEOPLE: bad, ADB_PAGE_SIZE_OPTIONS: bad, ADB_DEFAULT_PAGE_SIZE: bad,
     }), DEF, bad);
   }
-  assert.equal(limitsOf({ ADB_SEARCH_MAX_ROWS: "201" }).maxRows, 50, "1 回の人数は 200 まで");
-  assert.equal(limitsOf({ ADB_SEARCH_WINDOW_MAX_PEOPLE: "1001" }).windowMaxPeople, 500, "窓の人数は UserProperties に収まる 1000 まで");
+  // 1 回の人数・窓の人数には上限が無い（選択肢も 1 回の人数まで選べる）
+  assert.deepEqual(limitsOf({ ADB_SEARCH_MAX_ROWS: "5000", ADB_SEARCH_WINDOW_MAX_PEOPLE: "100000", ADB_PAGE_SIZE_OPTIONS: "50,500,5000", ADB_DEFAULT_PAGE_SIZE: "500" }),
+    { ...DEF, maxRows: 5000, windowMaxPeople: 100000, pageSizeOptions: [50, 500, 5000], defaultPageSize: 500 });
   assert.equal(limitsOf({ ADB_SEARCH_DELAY_MAX_MS: "60001" }).searchDelayMaxMs, 5000);
   assert.equal(limitsOf({ ADB_SEARCH_DELAY_MAX_MS: "0", ADB_SEARCH_DELAY_DEFAULT_MS: "" }).searchDelayDefaultMs, 0, "既定が最大を超えれば最大");
   assert.deepEqual(limitsOf({ ADB_PAGE_SIZE_OPTIONS: "10,x,20" }).pageSizeOptions, [10, 15, 20, 50], "1 つでも不正なら既定の選択肢");

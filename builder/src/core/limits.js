@@ -11,15 +11,16 @@ export const DEFAULT_LIMITS = Object.freeze({
   searchDelayDefaultMs: 800,
 });
 
+const NO_MAX = 999999999; // 1 回の人数・選択肢には上限を設けない（サーバーが読める 9 桁まで）
 const isInt = (v, min, max) => Number.isInteger(v) && v >= min && v <= max;
 
 /** 差し込まれた値（任意の形）から上限と既定を作る。崩れている項目は既定値。 */
 export function normalizeLimits(raw) {
   const r = raw && typeof raw === "object" ? raw : {};
   const D = DEFAULT_LIMITS;
-  const maxRows = isInt(r.maxRows, 1, 200) ? r.maxRows : D.maxRows;
+  const maxRows = isInt(r.maxRows, 1, NO_MAX) ? r.maxRows : D.maxRows;
   const within = (list) => list.filter((n) => n <= maxRows);
-  let options = Array.isArray(r.pageSizeOptions) && r.pageSizeOptions.length && r.pageSizeOptions.every((n) => isInt(n, 1, 200))
+  let options = Array.isArray(r.pageSizeOptions) && r.pageSizeOptions.length && r.pageSizeOptions.every((n) => isInt(n, 1, NO_MAX))
     ? within([...new Set(r.pageSizeOptions)].sort((a, b) => a - b))
     : [];
   if (!options.length) options = within([...D.pageSizeOptions]);

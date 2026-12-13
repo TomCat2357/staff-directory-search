@@ -21,6 +21,9 @@ test("上限: 差し込まれた値を使い、崩れている項目だけ既定
   assert.deepEqual(plain(normalizeLimits({ maxRows: 20, pageSizeOptions: [10, 15, 20, 50] })).pageSizeOptions, [10, 15, 20]);
   assert.equal(normalizeLimits({ maxRows: 20 }).defaultPageSize, 20);
   assert.deepEqual(plain(normalizeLimits({ maxRows: 5 })).pageSizeOptions, [5]);
+  // 1 回の人数・選択肢に上限は無い
+  assert.deepEqual(plain(normalizeLimits({ maxRows: 5000, pageSizeOptions: [500, 5000], defaultPageSize: 5000 })),
+    { ...DEF, maxRows: 5000, pageSizeOptions: [500, 5000], defaultPageSize: 5000 });
   // 遅延の既定が最大を超えるなら最大
   assert.equal(normalizeLimits({ searchDelayMaxMs: 500 }).searchDelayDefaultMs, 500);
 });
