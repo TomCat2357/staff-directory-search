@@ -18,8 +18,8 @@
  *
  * 1 回の人数・窓ごとの人数には上限を設けない（9 桁まで）。ただし窓の中で返した番号は UserProperties（1 値 9KB）に覚えるので、
  * 窓ごとの人数＋1 回の人数がおよそ 1,000 を超えると、名簿の大きさによっては記録できず、検索がエラーになることがある。
- * 選択肢は、1 回の検索で返る人数より多いものを除く。全部除かれたら既定の選択肢（それも全部除かれるなら [1 回の人数]）。
- * 表示件数の既定が選択肢に無ければ、既定の 50 が選択肢にあればそれを、無ければ選択肢の最大を使う。
+ * 選択肢のうち 1 回の検索で返る人数より多いものは、1 回の人数と同じ値にする（そのうえで同じ値は 1 つにまとめる）。
+ * 表示件数の既定も、1 回の人数より多ければ 1 回の人数にする。それでも選択肢に無ければ、既定の 50 が選択肢にあればそれを、無ければ選択肢の最大を使う。
  * 検索の遅延の既定が最大を超えるときは、最大を既定にする。
  */
 
@@ -79,11 +79,18 @@ function AdbLimitsFromProps_(props) {
   var pick = function(v, d) { return v === null ? d : v; };
   var maxRows = pick(AdbLimitInt_(p[ADB_PROP_SEARCH_MAX_ROWS], 1, ADB_LIMIT_NO_MAX), D.maxRows);
 
-  var withinRows = function(list) { return list.filter(function(n) { return n <= maxRows; }); };
-  var options = withinRows(AdbLimitIntList_(p[ADB_PROP_PAGE_SIZE_OPTIONS], 1, ADB_LIMIT_NO_MAX) || []);
-  if (!options.length) options = withinRows(D.pageSizeOptions);
-  if (!options.length) options = [maxRows];
+  // 1 回の人数より多い値は 1 回の人数にそろえ、同じ値は 1 つにまとめて昇順に並べる。
+  var capToRows = function(list) {
+    var out = [];
+    for (var i = 0; i < list.length; i++) {
+      var n = Math.min(list[i], maxRows);
+      if (out.indexOf(n) < 0) out.push(n);
+    }
+    return out.sort(function(a, b) { return a - b; });
+  };
+  var options = capToRows(AdbLimitIntList_(p[ADB_PROP_PAGE_SIZE_OPTIONS], 1, ADB_LIMIT_NO_MAX) || D.pageSizeOptions);
   var defaultPageSize = AdbLimitInt_(p[ADB_PROP_DEFAULT_PAGE_SIZE], 1, ADB_LIMIT_NO_MAX);
+  if (defaultPageSize !== null) defaultPageSize = Math.min(defaultPageSize, maxRows);
   if (defaultPageSize === null || options.indexOf(defaultPageSize) < 0) {
     defaultPageSize = options.indexOf(D.defaultPageSize) >= 0 ? D.defaultPageSize : options[options.length - 1];
   }

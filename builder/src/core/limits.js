@@ -19,13 +19,12 @@ export function normalizeLimits(raw) {
   const r = raw && typeof raw === "object" ? raw : {};
   const D = DEFAULT_LIMITS;
   const maxRows = isInt(r.maxRows, 1, NO_MAX) ? r.maxRows : D.maxRows;
-  const within = (list) => list.filter((n) => n <= maxRows);
-  let options = Array.isArray(r.pageSizeOptions) && r.pageSizeOptions.length && r.pageSizeOptions.every((n) => isInt(n, 1, NO_MAX))
-    ? within([...new Set(r.pageSizeOptions)].sort((a, b) => a - b))
-    : [];
-  if (!options.length) options = within([...D.pageSizeOptions]);
-  if (!options.length) options = [maxRows];
-  let defaultPageSize = options.includes(r.defaultPageSize) ? r.defaultPageSize : null;
+  // 1 回の人数より多い値は 1 回の人数にそろえ、同じ値は 1 つにまとめて昇順に並べる。
+  const capToRows = (list) => [...new Set(list.map((n) => Math.min(n, maxRows)))].sort((a, b) => a - b);
+  const valid = Array.isArray(r.pageSizeOptions) && r.pageSizeOptions.length && r.pageSizeOptions.every((n) => isInt(n, 1, NO_MAX));
+  const options = capToRows(valid ? r.pageSizeOptions : [...D.pageSizeOptions]);
+  const wantDefault = isInt(r.defaultPageSize, 1, NO_MAX) ? Math.min(r.defaultPageSize, maxRows) : null;
+  let defaultPageSize = options.includes(wantDefault) ? wantDefault : null;
   if (defaultPageSize === null) defaultPageSize = options.includes(D.defaultPageSize) ? D.defaultPageSize : options[options.length - 1];
   const searchDelayMaxMs = isInt(r.searchDelayMaxMs, 0, 60000) ? r.searchDelayMaxMs : D.searchDelayMaxMs;
   let searchDelayDefaultMs = isInt(r.searchDelayDefaultMs, 0, 60000) ? r.searchDelayDefaultMs : D.searchDelayDefaultMs;
