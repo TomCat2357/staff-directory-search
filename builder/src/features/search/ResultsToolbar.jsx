@@ -1,4 +1,5 @@
 // 検索結果ツールバー。件数表示・選択メールの一括コピーを担う。
+// 該当件数が表示件数より多いときの注意は、見落とさないよう SearchPage の警告（PartialResultsAlert）で出す。
 
 import { useCopyToClipboard } from "../../app/hooks/useCopyToClipboard.js";
 
@@ -17,7 +18,7 @@ export default function ResultsToolbar({ total, shownCount, searching, selectedR
     <div className="adb-col" style={{ gap: 6, marginBottom: 12 }}>
       <div className="adb-toolbar">
         <span className="adb-muted">
-          該当件数 {total} 件{total > shownCount ? `（ランダムに選んだ ${shownCount} 件を表示）` : ""}
+          該当件数 {total} 件{total > shownCount ? `（${shownCount} 件を表示）` : ""}
           {hasSelection ? `（${selectedRows.length} 件選択中）` : ""}
           {searching && (
             <span className="adb-searching" role="status">

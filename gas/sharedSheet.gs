@@ -28,7 +28,7 @@ function AdbScriptProp_(name) {
 function AdbSheetConfigFromProps_(props) {
   var p = props || {};
   var text = function(v) { return v === null || v === undefined ? "" : String(v).trim(); };
-  return { url: text(p[ADB_PROP_SHEET_URL]), tab: text(p[ADB_PROP_SHEET_TAB]) };
+  return { url: text(p[ADB_PROP_SHEET_URL]), tab: text(p[ADB_PROP_SHEET_TAB]), emailFilter: AdbRosterEmailFilterResolve_(p[ADB_PROP_ROSTER_EMAIL_FILTER]) };
 }
 
 /** 指定スプレッドシートの設定 { url, tab }（スクリプトプロパティの読み出しは 1 回）。 */

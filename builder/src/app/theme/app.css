@@ -14,7 +14,10 @@
  *   .adb-col                 flex 縦並び（gap 付き）
  *   .adb-muted               補足文言用の薄い文字色
  *   .adb-badge               小さな丸バッジ（件数・ステータス表示）
- *   .adb-table               結果テーブル（ヘッダ固定・ホバー・罫線）
+ *   .adb-table               結果テーブル（ホバー・罫線）
+ *   .adb-table-scroll        結果テーブルの囲み（狭い画面では表だけ横スクロール）
+ *   .adb-btn-danger          削除など危険な操作のボタン（.adb-btn と併用。ホバーで赤系）
+ *   .adb-alert-warning       見落としてほしくない注意（警告色の枠とアイコン。文字は通常色）
  *   .adb-checkbox            チェックボックス（行選択用）
  *   .adb-radio-group         ラジオボタン群のレイアウト（設定画面のスケジュール選択）
  *   .adb-pagination          ページネーションのレイアウト
@@ -251,6 +254,14 @@ a {
   font-size: 12px;
 }
 
+/* 削除など危険な操作。ふだんは控えめにし、ホバー・フォーカスで赤系にして危険と分かるようにする */
+.adb-btn-danger:hover:not(:disabled),
+.adb-btn-danger:focus-visible {
+  color: var(--adb-danger);
+  border-color: var(--adb-danger);
+  background: var(--adb-danger-soft);
+}
+
 /* ---- 入力 ---- */
 .adb-input {
   padding: 8px 12px;
@@ -324,6 +335,17 @@ a {
 }
 
 /* ---- テーブル ---- */
+/* 表を囲む。画面が狭いときは表だけを横スクロールし、右端の「アドレスをコピー」が見切れないようにする */
+.adb-table-scroll {
+  overflow-x: auto;
+  border-radius: var(--adb-radius-md);
+}
+
+.adb-table-scroll:focus-visible {
+  outline: 2px solid var(--adb-primary);
+  outline-offset: 2px;
+}
+
 .adb-table {
   width: 100%;
   background: var(--adb-surface);
@@ -352,6 +374,46 @@ a {
 
 .adb-table tbody tr:hover {
   background: var(--adb-surface-subtle);
+}
+
+.adb-help-list {
+  margin: 6px 0;
+  padding-left: 1.4em;
+  line-height: 1.7;
+}
+
+.adb-help-advanced {
+  margin-top: 4px;
+  line-height: 1.7;
+}
+
+.adb-table .adb-btn {
+  white-space: nowrap;
+}
+
+/* 囲みの中では折り返さない（狭い画面で氏名などが縦に潰れないよう、横スクロールに任せる） */
+.adb-table-scroll .adb-table td {
+  white-space: nowrap;
+}
+
+/* ---- 注意の表示 ---- */
+.adb-alert-warning {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 10px 14px;
+  margin-bottom: 12px;
+  border: 1px solid var(--adb-warning);
+  border-left-width: 4px;
+  border-radius: var(--adb-radius-sm);
+  background: var(--adb-warning-soft);
+  color: var(--adb-text);
+  font-size: 14px;
+}
+
+.adb-alert-warning-icon {
+  color: var(--adb-warning);
+  font-weight: 700;
 }
 
 /* ---- ツールバー・ページネーション ---- */

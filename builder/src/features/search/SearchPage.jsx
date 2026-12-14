@@ -14,6 +14,7 @@ import ResultsToolbar from "./ResultsToolbar.jsx";
 import ResultsTable from "./ResultsTable.jsx";
 import Pagination from "./Pagination.jsx";
 import EmptyResults from "./EmptyResults.jsx";
+import PartialResultsAlert from "./PartialResultsAlert.jsx";
 
 export default function SearchPage() {
   const { pageSize, searchDelayMs, searchMode, error: dataError } = useStaffData();
@@ -144,6 +145,7 @@ export default function SearchPage() {
             searching={status === "loading"}
             selectedRows={selectedRows}
           />
+          {status === "done" && <PartialResultsAlert total={total} shownCount={rows.length} />}
           {status === "done" && rows.length === 0 && <div className="adb-card">該当する職員が見つかりませんでした。</div>}
           {rows.length > 0 && (
             <div className={status === "loading" ? "adb-results-stale" : undefined}>
