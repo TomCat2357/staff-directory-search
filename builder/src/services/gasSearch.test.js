@@ -454,9 +454,14 @@ test("1 か月 2,000 人: 達したら翌月 1 日 0 時まで拒否。月・日
   const g = setup(rows);
   at(g, jst(2026, 12, 10, 9));
   g.env.userProps.set(PERIOD, JSON.stringify({ day: "2026-12-10", dayPeople: 0, month: "2026-12", monthPeople: 1990 }));
-  let r = search(g, "所属:^課0$"); // 2,000 人に達する回。この回は返す
-  assert.equal(r.ok, true);
-  assert.equal(period(g).monthPeople, 2040);
+  let r = search(g, "所属:^課0$"); // 2,000 人を超える回は返さず、数えない
+  assert.deepEqual([r.ok, r.code, r.rows], [false, "SEARCH_LIMIT_EXCEEDED", undefined]);
+  assert.match(r.error, /あと 10 人まで表示できます/);
+  assert.equal(period(g).monthPeople, 1990);
+  r = search(g, Array.from({ length: 10 }, (_, i) => `氏名:^氏${i}\\s`).join(" or ")); // 10 人でちょうど 2,000 人。この回は返す
+  assert.equal(r.ok, true, JSON.stringify(r));
+  assert.equal(r.rows.length, 10);
+  assert.equal(period(g).monthPeople, 2000);
   r = search(g, "所属:^課1$");
   assert.equal(r.code, "SEARCH_LIMIT");
   assert.match(r.error, /1\/1 00:00 まで検索できません/);
@@ -601,4 +606,29 @@ test("公開関数の監査: 末尾 _ の無いグローバル関数は想定ど
   for (const name of ["adbGetSharedSheetChunk", "adbGetKekRing", "adbBeginKekRotation", "adbCommitKekRotation"]) assert.equal(typeof g.context[name], "undefined", name);
   const all = files.map((n) => fs.readFileSync(path.join(dir, n), "utf8")).join("\n");
   assert.ok(!/__ADB_KEK__|localKek/.test(all));
+});
+
+test("窓 500 人を超える検索は結果を返さず（SEARCH_LIMIT_EXCEEDED）、数えない。重複を除いて超えなければ返す", () => {
+  const rows = Array.from({ length: 3000 }, (_, i) => person(i, { department: `課${Math.floor(i / 50)}` }));
+  const g = setup(rows);
+  at(g, jst(2026, 12, 10, 9));
+  for (let d = 0; d < 9; d++) assert.equal(search(g, `所属:^課${d}$`).ok, true);
+  const names = (from, n) => Array.from({ length: n }, (_, i) => `氏名:^氏${from + i}\\s`).join(" or ");
+  assert.equal(search(g, names(450, 30)).ok, true); // 480 人
+  const r = search(g, "所属:^課9$"); // 課9 は 450〜499。新しいのは 20 人で、ちょうど 500 人になるので返す
+  assert.equal(r.ok, true);
+  assert.equal(quota(g).nums.length, 500);
+  // 別の窓で 480 人まで使い、新しい 50 人の検索は超えるので返さない
+  const g2 = setup(rows);
+  at(g2, jst(2026, 12, 10, 9));
+  for (let d = 0; d < 9; d++) search(g2, `所属:^課${d}$`);
+  search(g2, names(450, 30));
+  const saved = [g2.env.userProps.get(QUOTA), g2.env.userProps.get(PERIOD)];
+  const over = search(g2, "所属:^課10$");
+  assert.deepEqual([over.ok, over.code, over.rows, over.total], [false, "SEARCH_LIMIT_EXCEEDED", undefined, undefined]);
+  assert.match(over.error, /あと 20 人まで表示できます/);
+  assert.deepEqual([g2.env.userProps.get(QUOTA), g2.env.userProps.get(PERIOD)], saved, "数えず、状態も書かない");
+  assert.equal(search(g2, "所属:^課0$").ok, true, "重複だけなら返す");
+  assert.equal(search(g2, names(480, 20)).ok, true, "ちょうど 500 人までは返す");
+  assert.equal(search(g2, "所属:^課0$").code, "SEARCH_LIMIT", "達した後は止まる");
 });

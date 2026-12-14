@@ -4,12 +4,13 @@
  * 名簿の全件をブラウザへ渡す口は無い。1 回の検索で返すのは番号の小さい順に最大 50 人（既定）で、
  * 返した人の番号を重複なしで数え、500 人に達したら（または検索 300 回に達したら）名簿のキャッシュが有効な間は検索できない。
  * これとは別に、日（日本時間の 0 時区切り）・月（暦の月）ごとの累計人数にも上限がある（1 日 500 人・1 か月 2,000 人）。
+ * 結果を返すと人数の上限（窓・日・月のどれか）を超える検索は、結果を返さず SEARCH_LIMIT_EXCEEDED にする（数えない。条件を絞れば検索できる）。
  * 数値はどれも既定値で、スクリプトプロパティで上書きできる（limits.gs）。
  *
  * 利用者ごとの状態は UserProperties（追い出されない）の addressDB.searchQuota.v1:
  *   { windowEnd, gen, nums, carried, calls, lockedUntil }（時刻はミリ秒）
  *   windowEnd = 名簿キャッシュの失効時刻。gen = 数えた番号の名簿の世代。nums = その gen で返した番号。carried = 前の gen で数えた人数。
- *   UserProperties の 1 値は 9KB まで。nums は最大 約 550 個なので、名簿が 10 万人を超えない限り収まる。
+ *   UserProperties の 1 値は 9KB まで。nums は最大 500 個（上限を超える回は返さない）なので、名簿が 10 万人を超えない限り収まる。
  *
  * 日・月の累計は別のキー addressDB.searchQuotaPeriod.v1: { day: "yyyy-MM-dd", dayPeople, month: "yyyy-MM", monthPeople }
  *   窓の状態と違い、窓が切れても読み捨てない。日・月が変わった分だけ 0 に戻す。
@@ -84,9 +85,14 @@ function AdbSearchLimitError_(until) {
   return AdbError_("SEARCH_LIMIT", "検索の上限に達しました。" + Utilities.formatDate(new Date(until), ADB_TZ, "M/d HH:mm") + " まで検索できません");
 }
 
+/** 今回の結果を返すと上限を超えるときのエラー。room = あと何人表示できるか。 */
+function AdbSearchExceedError_(room) {
+  return AdbError_("SEARCH_LIMIT_EXCEEDED", "この検索の結果を表示すると検索の上限を超えるため、結果を表示しません。あと " + room + " 人まで表示できます。条件を絞って検索してください");
+}
+
 /**
  * 今回返す番号 nums を数えて状態に書く（nums が空 = 該当なしは数えない）。残りはブラウザへ返さない。「記録してから返す」ため、呼び出し側は成功してから行を返すこと。
- * 拒否（SEARCH_LIMIT）・ロックが取れない（TEMPORARY_ERROR）・書き込みの失敗は例外。
+ * 拒否（SEARCH_LIMIT・SEARCH_LIMIT_EXCEEDED）・ロックが取れない（TEMPORARY_ERROR）・書き込みの失敗は例外。
  */
 function AdbSearchRecord_(meta, nums, limits) {
   var lock = LockService.getUserLock();
@@ -110,13 +116,17 @@ function AdbSearchRecord_(meta, nums, limits) {
       q.nums = [];
       q.gen = meta.gen;
     }
+    var fresh = [];
+    for (var i = 0; i < nums.length; i++) if (q.nums.indexOf(nums[i]) < 0 && fresh.indexOf(nums[i]) < 0) fresh.push(nums[i]);
+    var added = fresh.length; // 今回新しく返す人数（日・月の累計に足す）
+    // 返すと窓・日・月のどれかの上限を超える回は、結果を返さず状態も書かない（数えない）。上限ちょうどまでは返す。
+    var room = Math.min(limits.windowMaxPeople - q.carried - q.nums.length, limits.dayMaxPeople - d.dayPeople, limits.monthMaxPeople - d.monthPeople);
+    if (added > room) throw AdbSearchExceedError_(room);
     q.calls += 1;
-    var before = q.nums.length;
-    for (var i = 0; i < nums.length; i++) if (q.nums.indexOf(nums[i]) < 0) q.nums.push(nums[i]);
-    var added = q.nums.length - before; // 今回新しく返した人数（日・月の累計に足す）
+    q.nums = q.nums.concat(fresh);
     d.dayPeople += added;
     d.monthPeople += added;
-    // 達した回・300 回目の結果は返し、その後の検索を窓の終わりまで拒否する（日・月は読むときに判定する）。
+    // 上限ちょうどに達した回・300 回目の結果は返し、その後の検索を窓の終わりまで拒否する（日・月は読むときに判定する）。
     if (q.carried + q.nums.length >= limits.windowMaxPeople || q.calls >= limits.windowMaxCalls) q.lockedUntil = q.windowEnd;
     props.setProperty(ADB_SEARCH_QUOTA_PROPERTY, JSON.stringify(q));
     props.setProperty(ADB_SEARCH_PERIOD_PROPERTY, JSON.stringify(d));
