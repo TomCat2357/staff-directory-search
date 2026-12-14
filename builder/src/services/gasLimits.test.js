@@ -93,7 +93,10 @@ test("検索は上書きした 1 日の上限に従う。不正な値なら既�
   const rows = Array.from({ length: 300 }, (_, i) => person(i, { department: `課${Math.floor(i / 50)}` }));
   const g = setup(rows, { ADB_SEARCH_DAY_MAX_PEOPLE: "60" });
   assert.equal(g.call("adbSearchStaff", { query: "所属:^課0$" }).ok, true);
-  assert.equal(g.call("adbSearchStaff", { query: "所属:^課1$" }).ok, true, "60 人に達する回は返す");
+  const over = g.call("adbSearchStaff", { query: "所属:^課1$" });
+  assert.deepEqual([over.ok, over.code, over.rows, over.total], [false, "SEARCH_LIMIT_EXCEEDED", undefined, undefined], "60 人を超える回は返さない");
+  assert.match(over.error, /あと 10 人まで表示できます/);
+  assert.equal(g.call("adbSearchStaff", { query: "氏名:^氏50　 or 氏名:^氏51　 or 氏名:^氏52　 or 氏名:^氏53　 or 氏名:^氏54　 or 氏名:^氏55　 or 氏名:^氏56　 or 氏名:^氏57　 or 氏名:^氏58　 or 氏名:^氏59　" }).ok, true, "60 人ちょうどまでは返す");
   assert.equal(g.call("adbSearchStaff", { query: "所属:^課2$" }).code, "SEARCH_LIMIT");
 
   const g2 = setup(rows, { ADB_SEARCH_DAY_MAX_PEOPLE: "たくさん" });
