@@ -672,6 +672,15 @@ test("正規化済みの列を構築時に持つ: 構築直後とキャッシュ
     person(2, { name: "鈴木 次郎", phone: 1234, title: null }),
     person(3, { name: "佐藤 三郎" }),
   ];
+  // null・数値のセル（シートを経由すると文字列になるので、前処理を直接呼んで確かめる）。JSON の往復（キャッシュ）でも同じ
+  {
+    const c = setup(OLD).context;
+    const built = c.AdbPrepareRosterRows_([{ name: "ｽｽﾞｷ", family: "", given: "", email: "s9@x.jp", emails: ["s9@x.jp"], phone: 1234, department: null, title: 0 }]);
+    for (const row of [built[0], JSON.parse(JSON.stringify(built[0]))]) {
+      const idx = Array.from(c.AdbRosterIndexed_(row));
+      assert.deepEqual(idx, ["すずき", "すずき", "", "s9@x.jp", "", "1234", "", "0"]);
+    }
+  }
   const queries = ["たなか", "soumu", "所属:ｓｏｕｍｕ", "役職:かかりちょう", "tel:1234", "佐藤", "s2@"];
   const g = setup(rows);
   const first = queries.map((q) => emails(g, q)); // 1 回目は構築直後の行
@@ -688,8 +697,8 @@ test("正規化済みの列を構築時に持つ: 構築直後とキャッシュ
 test("正規表現の暴走対策: 危ない形は文字どおりの一致になり、安全な形は正規表現のまま。走査の時間を超えたら SEARCH_TIMEOUT（数えない）", () => {
   const g = setup(OLD);
   const risky = (s) => g.call("AdbSearchRegexIsRisky_", s);
-  for (const s of ["(a+)+$", "(a|aa)*", "(.*a){20}", ".*.*.*.*x", "((a+))+", "(?:a*)*", "(a)\\1", "(?<n>a)\\k<n>", "a".repeat(201), "(\\d+-)+\\d+"]) assert.equal(risky(s), true, s);
-  for (const s of ["総務", "^田中", "(総務|企画)課", "a.*b", "\\d+-\\d+", "[a-z]+@", "(ab){3}", "(a|b)?", "[(+]+", "\\(a+\\)+"]) assert.equal(risky(s), false, s);
+  for (const s of [".?".repeat(60) + "z$", "a{0,30}".repeat(8) + "z", "[^](.+)+$z", "[^](.+)+$z|]", "[](a+)+", ".?.?.?.?z", "(a+)+$", "(a|aa)*", "(.*a){20}", ".*.*.*.*x", "((a+))+", "(?:a*)*", "(a)\\1", "(?<n>a)\\k<n>", "a".repeat(201), "(\\d+-)+\\d+"]) assert.equal(risky(s), true, s);
+  for (const s of ["総務", "^田中", "(総務|企画)課", "a.*b", "\\d+-\\d+", "[a-z]+@", "(ab){3}", "(a|b)?", "[(+]+", "\\(a+\\)+", "\\d{3,4}-\\d+", "[^]a", "[]"]) assert.equal(risky(s), false, s);
   assert.deepEqual(emails(g, "所属:(総務|企画)課"), [E1, E2, E3], "安全な正規表現はそのまま");
   assert.deepEqual(emails(g, "(a+)+$"), [], "危ない形は文字どおり（該当なし）");
   const before = g.env.userProps.get(QUOTA);

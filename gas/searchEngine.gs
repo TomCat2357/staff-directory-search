@@ -62,34 +62,34 @@ function AdbEscapeRegExp_(str) {
 
 // 正規表現の暴走（ReDoS）を避けるための制限。超えるものは正規表現として扱わず、文字どおりの一致にする。
 var ADB_SEARCH_REGEX_MAX_LENGTH = 200;      // 1 つの値（正規表現）の長さ
-var ADB_SEARCH_REGEX_MAX_UNBOUNDED = 3;     // 上限の無い繰り返し（* + {n,}）の個数
+var ADB_SEARCH_REGEX_MAX_VARIABLE = 3;      // 回数が決まっていない繰り返し（* + ? {n,} {n,m}（m>n））の個数
 
 /**
  * 時間がかかり過ぎるおそれのある正規表現か（簡易判定。安全側に倒すので、無害な形も含まれることがある）。
  *   - 長すぎる（ADB_SEARCH_REGEX_MAX_LENGTH 超）
  *   - 後方参照（\1〜\9、\k<名前>）を含む
  *   - 繰り返し（* + {n,} {n,m}・{n}（n≥2））が付いた括弧の中に、繰り返しか | がある（例: (a+)+、(a|aa)*、(.*a){20}）
- *   - 上限の無い繰り返し（* + {n,}）が ADB_SEARCH_REGEX_MAX_UNBOUNDED 個を超える（例: .*.*.*.*x）
- * \ の後の文字と [ ] の中は数えない。
+ *   - 回数が決まっていない繰り返し（* + ? {n,} {n,m}（m>n））が ADB_SEARCH_REGEX_MAX_VARIABLE 個を超える（例: .*.*.*.*x、.?.?.?.?z、a{0,30}a{0,30}a{0,30}a{0,30}）
+ * \ の後の文字と [ ] の中は数えない。[ ] は JavaScript と同じに読む（[] は空のクラス、[^] は任意の 1 文字）。
  */
 function AdbSearchRegexIsRisky_(src) {
   if (src.length > ADB_SEARCH_REGEX_MAX_LENGTH) return true;
   var stack = []; // 開いている括弧ごとに「中に繰り返しか | があるか」
-  var unbounded = 0;
+  var variable = 0;
   var i = 0;
   var markInner = function() { if (stack.length) stack[stack.length - 1] = true; };
-  // i の位置の繰り返しを読む。無ければ null。{ len, repeat（2 回以上になりうる）, unbounded }
+  // i の位置の繰り返しを読む。無ければ null。{ len, repeat（2 回以上になりうる）, variable（回数が決まっていない） }
   var readQuant = function(at) {
     var c = src[at];
-    if (c === "*" || c === "+") return { len: 1, repeat: true, unbounded: true };
-    if (c === "?") return { len: 1, repeat: false, unbounded: false };
+    if (c === "*" || c === "+") return { len: 1, repeat: true, variable: true };
+    if (c === "?") return { len: 1, repeat: false, variable: true };
     if (c === "{") {
       var m = /^\{(\d+)(,(\d*))?\}/.exec(src.slice(at));
       if (!m) return null;
       var lo = Number(m[1]);
       var hasComma = m[2] !== undefined;
       var hi = hasComma ? (m[3] === "" ? Infinity : Number(m[3])) : lo;
-      return { len: m[0].length, repeat: hi >= 2, unbounded: hi === Infinity };
+      return { len: m[0].length, repeat: hi >= 2, variable: hi > lo };
     }
     return null;
   };
@@ -98,7 +98,7 @@ function AdbSearchRegexIsRisky_(src) {
     if (!q) return null;
     i += q.len;
     if (src[i] === "?") i++; // 最短一致の ?
-    if (q.unbounded) unbounded++;
+    if (q.variable) variable++;
     return q;
   };
   while (i < src.length) {
@@ -114,7 +114,6 @@ function AdbSearchRegexIsRisky_(src) {
     if (c === "[") {
       i++;
       if (src[i] === "^") i++;
-      if (src[i] === "]") i++;
       while (i < src.length && src[i] !== "]") i += src[i] === "\\" ? 2 : 1;
       i++;
       if (afterAtom()) markInner();
@@ -142,7 +141,7 @@ function AdbSearchRegexIsRisky_(src) {
     i++;
     if (afterAtom()) markInner();
   }
-  return unbounded > ADB_SEARCH_REGEX_MAX_UNBOUNDED;
+  return variable > ADB_SEARCH_REGEX_MAX_VARIABLE;
 }
 
 /** 値を正規表現にする。不正な正規表現・時間がかかり過ぎるおそれのある正規表現は、文字どおりの一致に退避する（例外を投げない）。 */
@@ -299,6 +298,7 @@ function AdbCompileSearchNode_(node) {
 }
 
 // 1 回の検索で名簿を走査する時間の上限（ミリ秒）。超えたら打ち切ってエラーにする（正規表現の暴走などで GAS の実行時間を使い切らないため）。
+// 判定は行と行の間でだけ行うので、1 回の照合（regex.test）そのものの暴走は止められない（それは AdbSearchRegexIsRisky_ で防ぐ）。
 var ADB_SEARCH_TIME_BUDGET_MS = 20000;
 var ADB_SEARCH_TIME_CHECK_ROWS = 200; // 何行ごとに時間を確かめるか
 
