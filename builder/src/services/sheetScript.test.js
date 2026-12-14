@@ -460,8 +460,17 @@ test("往復: 配列項目・数式っぽい値・' で始まる値・空値が�
 test("ウェブアプリと共通の定数（名簿の列・1 行目のラベル）は、両方のファイルで同じ値", () => {
   const w = loadSheet({});
   const g = loadGas({});
-  for (const v of ["ADB_STAFF_SHEET_COLUMNS", "ADB_SHEET_FETCHED_LABEL", "ADB_SHEET_UPDATED_LABEL", "ADB_SHEET_SCHEDULE_LABEL", "ADB_SHEET_DATETIME_FORMAT", "ADB_DEFAULT_SHEET_NAME"]) {
+  for (const v of ["ADB_STAFF_SHEET_COLUMNS", "ADB_SHEET_FETCHED_LABEL", "ADB_SHEET_UPDATED_LABEL", "ADB_SHEET_SCHEDULE_LABEL", "ADB_SHEET_DATETIME_FORMAT", "ADB_DEFAULT_SHEET_NAME",
+    "ADB_ROSTER_EMAIL_FILTER_DEFAULT", "ADB_PROP_ROSTER_EMAIL_FILTER", "ADB_ROSTER_EMAIL_FILTER_ALL"]) {
     assert.deepEqual(JSON.parse(JSON.stringify(w.set(v))), JSON.parse(JSON.stringify(g.set(v))), v);
+  }
+  // 名簿の絞り込みの解釈と判定も同じ
+  for (const raw of [null, "", " ", "*", "＊", "^a", "(壊れた", " ^T "]) {
+    const fw = w.call("AdbRosterEmailFilterResolve_", raw), fg = g.call("AdbRosterEmailFilterResolve_", raw);
+    assert.equal(fw, fg, String(raw));
+    for (const e of ["s1@x", "T1@x", "a1@x", "", " s2@x", null]) {
+      assert.equal(w.context.AdbRosterEmailMatcher_(fw)(e), g.context.AdbRosterEmailMatcher_(fg)(e), `${raw} ${e}`);
+    }
   }
 });
 
@@ -474,4 +483,24 @@ test("appsscript.json: ウェブアプリはスプレッドシートのスコー
   ]);
   const src = fs.readFileSync(sheetFile("Code.gs"), "utf8");
   for (const api of ["AdminDirectory.Groups", "UrlFetchApp", "SpreadsheetApp.create"]) assert.ok(!src.includes(api), `${api} を使わない（グループの出力は無い）`);
+});
+
+test("書き出しの絞り込み ADB_ROSTER_EMAIL_FILTER: \"*\" で全員、上書きした正規表現、不正な値は既定。1 回の書き出しの中では開始時の設定を使う", () => {
+  const run = (filter, changeMidway) => {
+    const pages = pagesOf(2, 2);
+    pages[0].push(fakeUser("a9999"));
+    pages[1].push(fakeUser("b8888"));
+    const w = sheetGas({ pages });
+    if (filter !== undefined) w.env.props.set("ADB_ROSTER_EMAIL_FILTER", filter);
+    start(w);
+    if (changeMidway !== undefined) w.env.props.set("ADB_ROSTER_EMAIL_FILTER", changeMidway);
+    for (let i = 0; i < 5 && w.env.props.has("ADB_PUBLISH_STATE"); i++) w.context.adbPublishContinue();
+    return grid(w).slice(2).map((r) => r[3][0]).join("");
+  };
+  assert.equal(run(undefined), "ssss", "既定は s/t 始まり");
+  assert.equal(run("*"), "ssassb", "\"*\" は全員");
+  assert.equal(run("＊"), "ssassb");
+  assert.equal(run("^[ab]"), "ab");
+  assert.equal(run("(壊れた"), "ssss", "不正な正規表現は既定");
+  assert.equal(run(undefined, "*"), "ssss", "途中で変えても開始時の設定");
 });

@@ -1,5 +1,6 @@
 // 検索結果テーブル。5列＋選択チェックボックス＋行内メールコピー。ページングされた
 // rows（現在ページ分のみ）を描画する。空状態の表示は呼び出し元（SearchPage）が担う。
+// 画面が狭いときは表だけを横スクロールする（.adb-table-scroll）。
 
 import { STAFF_COLUMNS } from "../../core/staffColumns.js";
 import { useCopyToClipboard } from "../../app/hooks/useCopyToClipboard.js";
@@ -16,6 +17,7 @@ export default function ResultsTable({
   const { copiedKey, copy } = useCopyToClipboard();
 
   return (
+    <div className="adb-table-scroll" tabIndex={0} role="region" aria-label="検索結果の表">
     <table className="adb-table">
       <thead>
         <tr>
@@ -72,5 +74,6 @@ export default function ResultsTable({
         ))}
       </tbody>
     </table>
+    </div>
   );
 }

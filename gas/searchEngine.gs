@@ -4,6 +4,7 @@
  *   構文: 単語は全列、「列名:値」は列指定、空白は AND、or / and、括弧（語にくっついていてもよい。対応の無い括弧は値）、; （全角も）は OR。
  *         値は正規表現（不正ならリテラル扱い）。全角半角・大文字小文字・ひらがなカタカナは区別しない。
  * 名簿の 1 行は配列 [name, family, given, email, email2, phone, department, title]（ADB_ROSTER_FIELDS の並び）で持つ。
+ * 正規化すると変わる列がある行は、9 番目に正規化済みの 8 列（変わらない列は 0）を持つ（AdbPrepareRosterRows_）。
  */
 
 var ADB_ROSTER_FIELDS = ["name", "family", "given", "email", "email2", "phone", "department", "title"];
@@ -59,9 +60,95 @@ function AdbEscapeRegExp_(str) {
   return String(str).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
-/** 値を正規表現にする。不正な正規表現は文字どおりの一致に退避する（例外を投げない）。 */
+// 正規表現の暴走（ReDoS）を避けるための制限。超えるものは正規表現として扱わず、文字どおりの一致にする。
+var ADB_SEARCH_REGEX_MAX_LENGTH = 200;      // 1 つの値（正規表現）の長さ
+var ADB_SEARCH_REGEX_MAX_UNBOUNDED = 3;     // 上限の無い繰り返し（* + {n,}）の個数
+
+/**
+ * 時間がかかり過ぎるおそれのある正規表現か（簡易判定。安全側に倒すので、無害な形も含まれることがある）。
+ *   - 長すぎる（ADB_SEARCH_REGEX_MAX_LENGTH 超）
+ *   - 後方参照（\1〜\9、\k<名前>）を含む
+ *   - 繰り返し（* + {n,} {n,m}・{n}（n≥2））が付いた括弧の中に、繰り返しか | がある（例: (a+)+、(a|aa)*、(.*a){20}）
+ *   - 上限の無い繰り返し（* + {n,}）が ADB_SEARCH_REGEX_MAX_UNBOUNDED 個を超える（例: .*.*.*.*x）
+ * \ の後の文字と [ ] の中は数えない。
+ */
+function AdbSearchRegexIsRisky_(src) {
+  if (src.length > ADB_SEARCH_REGEX_MAX_LENGTH) return true;
+  var stack = []; // 開いている括弧ごとに「中に繰り返しか | があるか」
+  var unbounded = 0;
+  var i = 0;
+  var markInner = function() { if (stack.length) stack[stack.length - 1] = true; };
+  // i の位置の繰り返しを読む。無ければ null。{ len, repeat（2 回以上になりうる）, unbounded }
+  var readQuant = function(at) {
+    var c = src[at];
+    if (c === "*" || c === "+") return { len: 1, repeat: true, unbounded: true };
+    if (c === "?") return { len: 1, repeat: false, unbounded: false };
+    if (c === "{") {
+      var m = /^\{(\d+)(,(\d*))?\}/.exec(src.slice(at));
+      if (!m) return null;
+      var lo = Number(m[1]);
+      var hasComma = m[2] !== undefined;
+      var hi = hasComma ? (m[3] === "" ? Infinity : Number(m[3])) : lo;
+      return { len: m[0].length, repeat: hi >= 2, unbounded: hi === Infinity };
+    }
+    return null;
+  };
+  var afterAtom = function() { // アトムの直後: 繰り返しがあれば読んで数える
+    var q = readQuant(i);
+    if (!q) return null;
+    i += q.len;
+    if (src[i] === "?") i++; // 最短一致の ?
+    if (q.unbounded) unbounded++;
+    return q;
+  };
+  while (i < src.length) {
+    var c = src[i];
+    if (c === "\\") {
+      var n = src[i + 1];
+      if (n >= "1" && n <= "9") return true;
+      if (n === "k" && src[i + 2] === "<") return true;
+      i += 2;
+      if (afterAtom()) markInner();
+      continue;
+    }
+    if (c === "[") {
+      i++;
+      if (src[i] === "^") i++;
+      if (src[i] === "]") i++;
+      while (i < src.length && src[i] !== "]") i += src[i] === "\\" ? 2 : 1;
+      i++;
+      if (afterAtom()) markInner();
+      continue;
+    }
+    if (c === "(") {
+      stack.push(false);
+      i++;
+      if (src[i] === "?") { // (?: (?= (?! (?<= (?<! (?<名前>
+        i++;
+        if (src[i] === "<" && src[i + 1] !== "=" && src[i + 1] !== "!") { var close = src.indexOf(">", i); i = close < 0 ? src.length : close + 1; }
+        else i++;
+      }
+      continue;
+    }
+    if (c === ")") {
+      i++;
+      var inner = stack.length ? stack.pop() : false;
+      var q = afterAtom();
+      if (q && q.repeat && inner) return true;
+      if (inner || q) markInner();
+      continue;
+    }
+    if (c === "|") { markInner(); i++; continue; }
+    i++;
+    if (afterAtom()) markInner();
+  }
+  return unbounded > ADB_SEARCH_REGEX_MAX_UNBOUNDED;
+}
+
+/** 値を正規表現にする。不正な正規表現・時間がかかり過ぎるおそれのある正規表現は、文字どおりの一致に退避する（例外を投げない）。 */
 function AdbCompileSearchRegex_(source) {
   var src = source === null || source === undefined ? "" : String(source);
+  if (AdbSearchRegexIsRisky_(src)) return new RegExp(AdbEscapeRegExp_(src), "i");
   try {
     return new RegExp(src, "i");
   } catch (e) {
@@ -211,20 +298,36 @@ function AdbCompileSearchNode_(node) {
   };
 }
 
+// 1 回の検索で名簿を走査する時間の上限（ミリ秒）。超えたら打ち切ってエラーにする（正規表現の暴走などで GAS の実行時間を使い切らないため）。
+var ADB_SEARCH_TIME_BUDGET_MS = 20000;
+var ADB_SEARCH_TIME_CHECK_ROWS = 200; // 何行ごとに時間を確かめるか
+
+/** 名簿の 1 行の、検索用に正規化した 8 列。構築時に作った正規化済みの列（行の 9 番目。原文と同じ列は 0）があれば使う。 */
+function AdbRosterIndexed_(row) {
+  var idx = row[ADB_ROSTER_FIELDS.length];
+  if (!idx) return row; // 9 番目が無い = 8 列とも正規化しても変わらない
+  var out = [];
+  for (var c = 0; c < ADB_ROSTER_FIELDS.length; c++) out.push(idx[c] === 0 ? row[c] : idx[c]);
+  return out;
+}
+
 /**
  * rows（行の配列。並びがそのまま「ランダム番号」）を構文木で絞り込む。
  * 番号順に走査し、合う人数を数えながら最初の limit 件（行と番号）を集める。
+ * 走査が ADB_SEARCH_TIME_BUDGET_MS を超えたら SEARCH_TIMEOUT（このときは何も返さず、数えもしない）。
  * @return {{ total: number, hits: Array<{ num: number, row: Array }> }}
  */
 function AdbSearchRoster_(rows, tree, limit) {
   var matches = AdbCompileSearchNode_(tree);
   var total = 0;
   var hits = [];
+  var started = Date.now();
   for (var n = 0; n < rows.length; n++) {
+    if (n % ADB_SEARCH_TIME_CHECK_ROWS === 0 && Date.now() - started > ADB_SEARCH_TIME_BUDGET_MS) {
+      throw AdbError_("SEARCH_TIMEOUT", "検索に時間がかかりすぎたため中止しました。検索語を簡単にしてやり直してください");
+    }
     var row = rows[n];
-    var indexed = [];
-    for (var c = 0; c < ADB_ROSTER_FIELDS.length; c++) indexed.push(AdbNormalizeJaText_(row[c]));
-    if (!matches(indexed)) continue;
+    if (!matches(AdbRosterIndexed_(row))) continue;
     total++;
     if (hits.length < limit) hits.push({ num: n, row: row });
   }
@@ -252,20 +355,56 @@ function AdbPickRomajiEmail_(emails, primaryEmail) {
   return "";
 }
 
+// 名簿に載せる人の絞り込み（主メールアドレスに対する正規表現。大文字小文字は区別しない）。
+// スクリプトプロパティ ADB_ROSTER_EMAIL_FILTER で上書きできる。未設定・空・不正な正規表現は既定。
+// "*"（全角の ＊ も可）にすると絞り込まない（主メールアドレスのある全員）。
+// シート側（sheet/Code.gs）にも同じ設定があり、シートに書き出されていない人はここで広げても出ない。
+var ADB_ROSTER_EMAIL_FILTER_DEFAULT = "^[st]";
+var ADB_PROP_ROSTER_EMAIL_FILTER = "ADB_ROSTER_EMAIL_FILTER";
+var ADB_ROSTER_EMAIL_FILTER_ALL = "*";
+
+/** プロパティの値から、使う絞り込み（正規表現の文字列。"*" = 絞り込まない）を決める。 */
+function AdbRosterEmailFilterResolve_(raw) {
+  var s = raw === null || raw === undefined ? "" : String(raw).trim();
+  if (!s) return ADB_ROSTER_EMAIL_FILTER_DEFAULT;
+  if (s === "*" || s === "＊") return ADB_ROSTER_EMAIL_FILTER_ALL;
+  try { new RegExp(s, "i"); } catch (e) { return ADB_ROSTER_EMAIL_FILTER_DEFAULT; }
+  return s;
+}
+
+/** 絞り込みの判定関数。主メールアドレスが空の人は載せない。 */
+function AdbRosterEmailMatcher_(filter) {
+  var re = filter === ADB_ROSTER_EMAIL_FILTER_ALL ? null : new RegExp(filter, "i");
+  return function(email) {
+    var e = String(email === null || email === undefined ? "" : email).trim();
+    return e !== "" && (!re || re.test(e));
+  };
+}
+
 /**
- * シートから読んだ行（AdbDecodeStaffRow_ の結果）を、主メールが s / t で始まる人だけに絞り、
+ * シートから読んだ行（AdbDecodeStaffRow_ の結果）を、主メールが絞り込み（filter。AdbRosterEmailFilterResolve_ の結果）に合う人だけにし、
  * 検索用の行 [name, family, given, email, email2, phone, department, title] にする（emails は持たない）。
+ * 正規化（AdbNormalizeJaText_）すると変わる列があれば、9 番目に正規化済みの 8 列（変わらない列は 0）を付ける（検索のたびに正規化しないため）。
  */
-function AdbPrepareRosterRows_(rows) {
+function AdbPrepareRosterRows_(rows, filter) {
+  var isStaff = AdbRosterEmailMatcher_(filter === undefined ? ADB_ROSTER_EMAIL_FILTER_DEFAULT : filter);
   var out = [];
   for (var i = 0; i < rows.length; i++) {
     var row = rows[i];
-    if (!/^[st]/i.test(String(row.email === null || row.email === undefined ? "" : row.email).trim())) continue;
+    if (!isStaff(row.email)) continue;
     var split = AdbSplitName_(row);
-    out.push([
+    var r = [
       AdbToFullWidthKatakana_(row.name), split.family, split.given, row.email,
       AdbPickRomajiEmail_(row.emails, row.email), row.phone, row.department, row.title
-    ]);
+    ];
+    var idx = [];
+    var differs = false;
+    for (var c = 0; c < ADB_ROSTER_FIELDS.length; c++) {
+      var norm = AdbNormalizeJaText_(r[c]);
+      if (typeof r[c] === "string" && norm === r[c]) { idx.push(0); } else { idx.push(norm); differs = true; }
+    }
+    if (differs) r.push(idx);
+    out.push(r);
   }
   return out;
 }

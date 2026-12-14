@@ -42,8 +42,8 @@ const period = (g) => JSON.parse(g.env.userProps.get(PERIOD));
 // サーバーの時刻を ms（ミリ秒）に合わせる（日・月の区切りを試すため。最初の検索の前に呼ぶ）
 const at = (g, ms) => { g.env.timeShift = ms - Date.now(); };
 const jst = (y, m, d, h = 0, min = 0) => Date.UTC(y, m - 1, d, h, min) - 9 * 3600 * 1000;
-const metaOf = (g) => JSON.parse(g.env.cache.get([...g.env.cache.keys()].find((k) => k.startsWith("adb.rosterMeta.v1|"))));
-const chunkKeys = (g) => [...g.env.cache.keys()].filter((k) => k.startsWith("adb.roster.v1|"));
+const metaOf = (g) => JSON.parse(g.env.cache.get([...g.env.cache.keys()].find((k) => k.startsWith("adb.rosterMeta.v2|"))));
+const chunkKeys = (g) => [...g.env.cache.keys()].filter((k) => k.startsWith("adb.roster.v2|"));
 const sorted = (a) => [...a].sort();
 
 // 以前の検索エンジンのテストと同じ名簿（メール 2 は emails の 2 件目から決まる）
@@ -175,7 +175,13 @@ test("前処理: s/t 始まり以外の人を除き、半角カナを全角に�
   const stored = chunkKeys(g).map((k) => g.env.cache.get(k)).join("");
   assert.ok(!stored.includes("除外"));
   assert.ok(!stored.includes("emails"));
-  for (const row of JSON.parse(g.env.cache.get(chunkKeys(g)[0]))) assert.equal(row.length, 8);
+  for (const row of JSON.parse(g.env.cache.get(chunkKeys(g)[0]))) {
+    assert.ok(row.length === 8 || row.length === 9, "8 列（＋正規化して変わる列があれば 9 番目に正規化済みの列）");
+    if (row.length === 9) {
+      assert.equal(row[8].length, 8);
+      row[8].forEach((v, c) => assert.ok(v === 0 || v !== row[c], "変わらない列は 0"));
+    }
+  }
 });
 
 test("50 件超: total は全体、rows は 50 件。同じ検索を繰り返しても同じ 50 人（番号が安定）。50 件以下は全件。rows に番号・氏・名・emails は無い", () => {
@@ -248,7 +254,7 @@ test("チャンクが 1 つ欠けたら（追い出し）作り直す。新し�
   assert.notEqual(metaOf(g).gen, gen1);
   assert.equal(g.env.locks.script, 2);
   // メットが追い出された場合も同じ
-  g.env.cache.delete([...g.env.cache.keys()].find((k) => k.startsWith("adb.rosterMeta.v1|")));
+  g.env.cache.delete([...g.env.cache.keys()].find((k) => k.startsWith("adb.rosterMeta.v2|")));
   assert.equal(search(g, "s1@city").ok, true);
   assert.equal(g.env.locks.script, 3);
 });
@@ -548,9 +554,9 @@ test("ScriptCache に利用者由来のキーを書かない（名簿のメタ�
   const g = setup(Array.from({ length: 500 }, (_, i) => person(i)));
   search(g, "総務");
   search(g, "氏名:ユニーク検索語");
-  for (const k of g.env.cache.keys()) assert.ok(/^adb\.(rosterMeta\.v1\||roster\.v1\||sheetMeta\.v1\|)/.test(k), k);
+  for (const k of g.env.cache.keys()) assert.ok(/^adb\.(rosterMeta\.v2\||roster\.v2\||sheetMeta\.v1\|)/.test(k), k);
   assert.ok(![...g.env.cache.keys()].some((k) => k.includes("ユニーク") || k.includes("user@")));
-  const metaKey = [...g.env.cache.keys()].find((k) => k.startsWith("adb.rosterMeta.v1|"));
+  const metaKey = [...g.env.cache.keys()].find((k) => k.startsWith("adb.rosterMeta.v2|"));
   const chunkExp = Math.min(...chunkKeys(g).map((k) => g.env.cacheExp.get(k)));
   assert.ok(g.env.cacheExp.get(metaKey) < chunkExp, "メタが先に切れる");
   assert.ok(chunkExp - g.env.cacheExp.get(metaKey) >= 59000);
@@ -569,7 +575,7 @@ test("シートの問題: URL 未設定・空・s/t の人がいない・形式�
   for (const [g, code] of cases) {
     const r = search(g, "総務");
     assert.deepEqual([r.ok, r.code, r.rows, r.total], [false, code, undefined, undefined], code);
-    assert.equal(g.env.cache.has("adb.rosterMeta.v1|"), false);
+    assert.equal(g.env.cache.has("adb.rosterMeta.v2|"), false);
     assert.equal(g.env.lockHeld, false, "ロックを解放する");
   }
   const g = loadGas({ props: { ADB_SHARED_SHEET_URL: URL } });
@@ -631,4 +637,64 @@ test("窓 500 人を超える検索は結果を返さず（SEARCH_LIMIT_EXCEEDED
   assert.equal(search(g2, "所属:^課0$").ok, true, "重複だけなら返す");
   assert.equal(search(g2, names(480, 20)).ok, true, "ちょうど 500 人までは返す");
   assert.equal(search(g2, "所属:^課0$").code, "SEARCH_LIMIT", "達した後は止まる");
+});
+
+test("名簿の絞り込み ADB_ROSTER_EMAIL_FILTER: 既定は s/t 始まり。上書き・\"*\"（全角も）で絞り込まない・不正な値は既定。変えるとキャッシュを作り直す", () => {
+  const rows = [person(1), { ...person(2), email: "x2@city.example.jp" }, { ...person(3), email: "T3@city.example.jp" }, { ...person(4), email: "" }];
+  const all = "氏名:氏";
+  const g = setup(rows);
+  assert.equal(search(g, all).total, 2, "既定は s/t 始まり（大文字も）");
+  const gen1 = metaOf(g).gen;
+  g.env.props.set("ADB_ROSTER_EMAIL_FILTER", "*");
+  assert.equal(search(g, all).total, 3, "\"*\" は絞り込まない（主メールが空の人は除く）");
+  assert.notEqual(metaOf(g).gen, gen1, "設定が変わったら作り直す");
+  assert.equal(metaOf(g).emailFilter, "*");
+  g.env.props.set("ADB_ROSTER_EMAIL_FILTER", "＊");
+  const gen2 = metaOf(g).gen;
+  assert.equal(search(g, all).total, 3, "全角の ＊ も同じ");
+  assert.equal(metaOf(g).gen, gen2, "解決後の値が同じなら作り直さない");
+  g.env.props.set("ADB_ROSTER_EMAIL_FILTER", "^x");
+  assert.deepEqual(emails(g, all), ["x2@city.example.jp"]);
+  g.env.props.set("ADB_ROSTER_EMAIL_FILTER", "(壊れた");
+  assert.equal(search(g, all).total, 2, "不正な正規表現は既定");
+  assert.equal(metaOf(g).emailFilter, "^[st]");
+  const gen3 = metaOf(g).gen;
+  g.env.props.set("ADB_ROSTER_EMAIL_FILTER", "  ");
+  search(g, all);
+  assert.equal(metaOf(g).gen, gen3, "空は既定（不正値と同じ解決後の値なので作り直さない）");
+  g.env.props.set("ADB_ROSTER_EMAIL_FILTER", "^z");
+  assert.equal(search(g, all).code, "SHEET_EMPTY", "誰も残らなければ SHEET_EMPTY");
+});
+
+test("正規化済みの列を構築時に持つ: 構築直後とキャッシュから読んだ後で結果が同じ。null・数値のセルも検索できる", () => {
+  const rows = [
+    person(1, { name: "ﾀﾅｶ ｲﾁﾛｳ", family: "", given: "", department: "ＳＯＵＭＵ課", title: "カカリチョウ" }),
+    person(2, { name: "鈴木 次郎", phone: 1234, title: null }),
+    person(3, { name: "佐藤 三郎" }),
+  ];
+  const queries = ["たなか", "soumu", "所属:ｓｏｕｍｕ", "役職:かかりちょう", "tel:1234", "佐藤", "s2@"];
+  const g = setup(rows);
+  const first = queries.map((q) => emails(g, q)); // 1 回目は構築直後の行
+  const fresh = setup(rows);
+  search(fresh, "佐藤"); // 構築
+  const cached = queries.map((q) => emails(fresh, q)); // キャッシュから読んだ行
+  assert.deepEqual(first, cached);
+  assert.deepEqual(first, [["s1@city.example.jp"], ["s1@city.example.jp"], ["s1@city.example.jp"], ["s1@city.example.jp"], ["s2@city.example.jp"], ["s3@city.example.jp"], ["s2@city.example.jp"]]);
+  const r = search(g, "鈴木");
+  assert.equal(r.rows[0].name, "鈴木 次郎", "返す行は原文（正規化済みの列は返さない）");
+  assert.equal(Object.keys(r.rows[0]).length, 6);
+});
+
+test("正規表現の暴走対策: 危ない形は文字どおりの一致になり、安全な形は正規表現のまま。走査の時間を超えたら SEARCH_TIMEOUT（数えない）", () => {
+  const g = setup(OLD);
+  const risky = (s) => g.call("AdbSearchRegexIsRisky_", s);
+  for (const s of ["(a+)+$", "(a|aa)*", "(.*a){20}", ".*.*.*.*x", "((a+))+", "(?:a*)*", "(a)\\1", "(?<n>a)\\k<n>", "a".repeat(201), "(\\d+-)+\\d+"]) assert.equal(risky(s), true, s);
+  for (const s of ["総務", "^田中", "(総務|企画)課", "a.*b", "\\d+-\\d+", "[a-z]+@", "(ab){3}", "(a|b)?", "[(+]+", "\\(a+\\)+"]) assert.equal(risky(s), false, s);
+  assert.deepEqual(emails(g, "所属:(総務|企画)課"), [E1, E2, E3], "安全な正規表現はそのまま");
+  assert.deepEqual(emails(g, "(a+)+$"), [], "危ない形は文字どおり（該当なし）");
+  const before = g.env.userProps.get(QUOTA);
+  g.set("ADB_SEARCH_TIME_BUDGET_MS = -1");
+  const r = search(g, "総務");
+  assert.deepEqual([r.ok, r.code, r.rows, r.total], [false, "SEARCH_TIMEOUT", undefined, undefined]);
+  assert.equal(g.env.userProps.get(QUOTA), before, "数えない");
 });

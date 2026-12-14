@@ -3,6 +3,8 @@
  * 表記ゆれ（カタカナ・半角カナ・全角数字の電話番号）の行を混ぜてある。純粋な静的データで、Date.now() や乱数は使わない。
  */
 
+import { getLimits } from "../core/limits.js";
+
 export const MOCK_STAFF = [
   { name: "田中 太郎", email: "tanaka.taro@city.example.jp", department: "総務局/総務課", title: "係長", phone: "000-000-2111", email2: "t.tanaka@city.example.jp" },
   { name: "タナカ ユキ", email: "tanaka.yuki@city.example.jp", department: "政策局/政策企画課", title: "主査", phone: "000-000-2222" },
@@ -45,5 +47,5 @@ export async function mockSearchStaff(query) {
     const text = [row.name, row.email, row.email2, row.phone, row.department, row.title].join(" ").toLowerCase();
     return words.every((w) => text.includes(w));
   });
-  return { ok: true, total: hits.length, rows: hits.slice(0, 100), updatedAt: "" };
+  return { ok: true, total: hits.length, rows: hits.slice(0, getLimits().maxRows), updatedAt: "" };
 }

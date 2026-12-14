@@ -81,7 +81,7 @@ export default function FavoritesBar({
           // favoriteCounts が null（名簿をまだ読み込めていない）なら件数は出さない。
           const resultCount = favoriteCounts ? (favoriteCounts[favorite.id] ?? 0) : null;
           return (
-            <span key={favorite.id} className="adb-row" style={{ gap: 0 }}>
+            <span key={favorite.id} className="adb-row" style={{ gap: 4 }}>
               <button
                 type="button"
                 className={`adb-btn adb-btn-sm${isActive ? " adb-btn-primary" : ""}`}
@@ -92,7 +92,7 @@ export default function FavoritesBar({
               </button>
               <button
                 type="button"
-                className="adb-btn adb-btn-sm"
+                className="adb-btn adb-btn-sm adb-btn-danger"
                 onClick={() => onRemove(favorite.id)}
                 aria-label={`お気に入り「${favorite.name}」を削除`}
                 title="削除"
