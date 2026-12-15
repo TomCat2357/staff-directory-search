@@ -50,6 +50,8 @@ const jst = (y, m, d, h = 0, min = 0) => Date.UTC(y, m - 1, d, h, min) - 9 * 360
 const metaOf = (g) => JSON.parse(g.env.cache.get([...g.env.cache.keys()].find((k) => k.startsWith("adb.rosterMeta.v2|"))));
 const chunkKeys = (g) => [...g.env.cache.keys()].filter((k) => k.startsWith("adb.roster.v2|"));
 const sorted = (a) => [...a].sort();
+// 回数は直前と違う検索語のときだけ数えるので、繰り返し数えたいときは同じ人に当たる 2 つの検索語を交互に使う
+const alt = (i) => (i % 2 ? "総務" : "総務課");
 
 // 以前の検索エンジンのテストと同じ名簿（メール 2 は emails の 2 件目から決まる）
 const OLD = [
@@ -146,7 +148,7 @@ test("氏・名の列指定で検索できる（結果には氏・名を出さ�
 test("空の検索（検索語なし・値の無い括弧や or や ;）は検索せず、回数にも人数にも数えない。状態も書かない", () => {
   const g = setup(OLD);
   for (const q of ["", "   ", "( )", "or", ";", "and", "( ; ) or", "；"]) {
-    assert.deepEqual(search(g, q), { ok: true, total: 0, rows: [], updatedAt: UPDATED }, JSON.stringify(q));
+    assert.deepEqual(search(g, q), { ok: true, total: 0, available: 0, offset: 0, rows: [], updatedAt: UPDATED, generation: metaOf(g).gen }, JSON.stringify(q));
   }
   assert.equal(g.env.userProps.has(QUOTA), false);
   search(g, "総務");
@@ -382,12 +384,13 @@ test("300 回: 300 回目は返り、301 回目は拒否。窓の終わり（名
   const g = setup(OLD);
   at(g, jst(2026, 12, 10, 9));
   let r;
-  for (let i = 1; i <= 299; i++) { r = search(g, "総務"); assert.equal(r.ok, true); }
+  for (let i = 1; i <= 299; i++) { r = search(g, alt(i)); assert.equal(r.ok, true); }
   assert.deepEqual(left(g), { people: 498, searches: 1 });
-  r = search(g, "総務");
+  r = search(g, alt(300));
   assert.equal(r.ok, true, "300 回目は返る");
   assert.deepEqual(left(g), { people: 498, searches: 0 });
-  assert.equal(search(g, "総務").code, "SEARCH_LIMIT");
+  assert.equal(search(g, alt(301)).code, "SEARCH_LIMIT");
+  assert.equal(search(g, alt(300)).code, "SEARCH_LIMIT", "同じ検索語のページ送りも止まる");
   assert.equal(search(g, "").ok, true, "空の検索は状態を読むだけ");
   // 窓の終わりを過ぎる（名簿のキャッシュも切れて作り直される）
   g.env.timeShift += 21600 * 1000;
@@ -399,7 +402,7 @@ test("300 回: 300 回目は返り、301 回目は拒否。窓の終わり（名
 
 test("lockedUntil / windowEnd を過ぎると、名簿の gen が同じでも窓はリセットされる", () => {
   const g = setup(OLD);
-  for (let i = 0; i < 300; i++) search(g, "総務");
+  for (let i = 0; i < 300; i++) search(g, alt(i));
   assert.equal(search(g, "総務").code, "SEARCH_LIMIT");
   const q = quota(g);
   g.env.userProps.set(QUOTA, JSON.stringify({ ...q, windowEnd: Date.now() - 1, lockedUntil: Date.now() - 1 }));
@@ -427,7 +430,7 @@ test("窓の途中で名簿が作り直されても（gen が変わる・番号�
   assert.equal(left(g).people, 450);
   assert.equal(period(g).dayPeople, 50, "日の累計にも数えない");
   assert.equal(q.windowEnd, windowEnd, "窓は続く");
-  assert.equal(left(g).searches, 298);
+  assert.equal(left(g).searches, 299, "直前と同じ検索語は回数に数えない");
   g.env.cache.delete(chunkKeys(g)[0]);
   search(g, "所属:^課1$");
   assert.equal(left(g).people, 400, "新しい人だけ数える");
@@ -661,7 +664,7 @@ test("アクセス確認: スクリプトキャッシュは共有なので、シ
   g.env.userCache.clear();
   const r = search(g, "総務");
   assert.deepEqual([r.ok, r.code, r.rows, r.total], [false, "SHEET_UNREADABLE", undefined, undefined]);
-  assert.equal(quota(g).calls, 2, "拒否は数えない");
+  assert.equal(quota(g).calls, 1, "拒否は数えない（同じ検索語の 2 回目も数えない）");
   g.env.openFails = false;
   assert.equal(search(g, "総務").ok, true);
   assert.equal(g.env.userCache.get("adb.rosterAccess.v1"), metaOf(g).gen);
@@ -833,4 +836,75 @@ test("正規表現の暴走対策: 危ない形は文字どおりの一致にな
   const r = search(g, "総務");
   assert.deepEqual([r.ok, r.code, r.rows, r.total], [false, "SEARCH_TIMEOUT", undefined, undefined]);
   assert.equal(g.env.userProps.get(QUOTA), before, "数えない");
+});
+
+// ---------------------------------------------------------------- ページごとの取得（表示したページの人だけ数える）
+
+const page = (g, query, opts) => g.call("adbSearchStaff", { query, ...opts });
+
+test("ページ: offset/limit の分だけ返し、返した人だけ数える。ページを合わせると先頭 50 人（番号順）と同じ", () => {
+  const rows = Array.from({ length: 250 }, (_, i) => person(i));
+  const g = setup(rows);
+  const p1 = page(g, "総務課", { offset: 0, limit: 10 });
+  assert.equal(p1.ok, true, JSON.stringify(p1));
+  assert.deepEqual([p1.total, p1.available, p1.offset, p1.rows.length], [250, 50, 0, 10]);
+  assert.equal(typeof p1.generation, "string");
+  assert.equal(p1.generation, metaOf(g).gen);
+  assert.deepEqual(left(g), { people: 490, searches: 299 }, "表示した 10 人だけ数える");
+  const p2 = page(g, "総務課", { offset: 10, limit: 10 });
+  assert.deepEqual(left(g), { people: 480, searches: 299 }, "同じ検索語のページ送りは回数に数えない");
+  const again = page(g, "総務課", { offset: 0, limit: 10 });
+  assert.deepEqual(again.rows, p1.rows);
+  assert.deepEqual(left(g), { people: 480, searches: 299 }, "見た人をもう一度見ても数えない");
+  const rest = page(g, "総務課", { offset: 20, limit: 50 });
+  assert.equal(rest.rows.length, 30, "先頭 50 人より後は返さない");
+  const all = page(g, "総務課", {});
+  assert.deepEqual(all.rows.map((r) => r.email), [...p1.rows, ...p2.rows, ...rest.rows].map((r) => r.email), "offset/limit 省略は従来どおり先頭 50 人");
+  assert.deepEqual(left(g), { people: 450, searches: 299 });
+  page(g, "s1", { offset: 0, limit: 10 });
+  page(g, "総務課", { offset: 0, limit: 10 });
+  assert.equal(left(g).searches, 297, "別の検索語は数える（戻ってきた検索語も、直前と違えば数える）");
+});
+
+test("ページ: 範囲外の offset は rows [] だが、新しい検索語なら回数に数える（件数だけを数えずに取らせない）", () => {
+  const g = setup(Array.from({ length: 30 }, (_, i) => person(i)));
+  const r = page(g, "総務課", { offset: 40, limit: 10 });
+  assert.deepEqual([r.ok, r.total, r.available, r.rows.length], [true, 30, 30, 0]);
+  assert.deepEqual(left(g), { people: 500, searches: 299 });
+  page(g, "総務課", { offset: 45, limit: 10 });
+  assert.equal(left(g).searches, 299);
+  const none = page(g, "存在しない", { offset: 0, limit: 10 });
+  assert.equal(none.total, 0);
+  assert.equal(left(g).searches, 299, "該当なしは数えない");
+});
+
+test("ページ: sort は先頭 50 人の中を並べ替えて切り出す（同点は番号順）。並べ替えは回数に数えない", () => {
+  const rows = Array.from({ length: 120 }, (_, i) => person(i, { department: `課${i % 3}` }));
+  const g = setup(rows);
+  const base = page(g, "総務 or 課", {}).rows; // 先頭 50 人（番号順）
+  const byDept = [...base].map((r, i) => ({ r, i }))
+    .sort((a, b) => a.r.department.localeCompare(b.r.department, "ja") || a.i - b.i).map((x) => x.r.email);
+  const asc = page(g, "総務 or 課", { offset: 0, limit: 20, sort: { key: "department", dir: "asc" } });
+  assert.deepEqual(asc.rows.map((r) => r.email), byDept.slice(0, 20));
+  const descRows = page(g, "総務 or 課", { offset: 0, limit: 50, sort: { key: "department", dir: "desc" } }).rows;
+  const byDeptDesc = [...base].map((r, i) => ({ r, i }))
+    .sort((a, b) => b.r.department.localeCompare(a.r.department, "ja") || a.i - b.i).map((x) => x.r.email);
+  assert.deepEqual(descRows.map((r) => r.email), byDeptDesc, "降順でも同点は番号順");
+  assert.deepEqual(new Set(descRows.map((r) => r.email)), new Set(base.map((r) => r.email)), "見られるのは先頭 50 人のまま");
+  assert.equal(left(g).searches, 299);
+});
+
+test("ページ: 不正な offset・limit・sort は BAD_REQUEST（rows・total は返さず、状態も書かない）", () => {
+  const g = setup(Array.from({ length: 30 }, (_, i) => person(i)));
+  const bad = [
+    { offset: -1, limit: 10 }, { offset: 1.5, limit: 10 }, { offset: "0", limit: 10 }, { offset: 0, limit: 0 },
+    { offset: 0, limit: 51 }, { offset: 0, limit: "10" }, { offset: 0, limit: 10, sort: { key: "family", dir: "asc" } },
+    { offset: 0, limit: 10, sort: { key: "name", dir: "up" } }, { offset: 0, limit: 10, sort: "name" },
+  ];
+  for (const opts of bad) {
+    const r = page(g, "総務課", opts);
+    assert.deepEqual([r.ok, r.code, r.rows, r.total], [false, "BAD_REQUEST", undefined, undefined], JSON.stringify(opts));
+  }
+  assert.equal(g.env.userProps.has(QUOTA), false);
+  assert.equal(page(g, "総務課", { offset: 0, limit: 10, sort: null }).ok, true, "sort: null は並べ替えなし");
 });

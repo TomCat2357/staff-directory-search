@@ -84,7 +84,7 @@ test("検索は上書きした上限に従う（1 回の人数・窓の人数・
 
   const g2 = setup(rows, { ADB_SEARCH_WINDOW_MAX_CALLS: "2" });
   assert.equal(g2.call("adbSearchStaff", { query: "氏1" }).ok, true);
-  assert.equal(g2.call("adbSearchStaff", { query: "氏1" }).ok, true, "2 回目は返る");
+  assert.equal(g2.call("adbSearchStaff", { query: "氏2" }).ok, true, "2 回目は返る");
   assert.equal(g2.call("adbSearchStaff", { query: "氏1" }).code, "SEARCH_LIMIT");
   assert.equal(g2.call("adbGetSearchRemaining").searches, 0);
 });
@@ -125,7 +125,8 @@ test("検索は inf の窓の上限で止まらない（人数・回数）。残
   const rows = Array.from({ length: 1500 }, (_, i) => person(i, { department: `課${Math.floor(i / 50)}` }));
   const g = setup(rows, { ADB_SEARCH_WINDOW_MAX_PEOPLE: "inf", ADB_SEARCH_WINDOW_MAX_CALLS: "INF", ADB_SEARCH_DAY_MAX_PEOPLE: "100000", ADB_SEARCH_WEEK_MAX_PEOPLE: "100000", ADB_SEARCH_MONTH_MAX_PEOPLE: "100000" });
   for (let d = 0; d < 30; d++) assert.equal(g.call("adbSearchStaff", { query: `所属:^課${d}$` }).ok, true, `課${d}`);
-  for (let i = 0; i < 400; i++) assert.equal(g.call("adbSearchStaff", { query: "所属:^課0$" }).ok, true);
+  // 回数は直前と違う検索語のときだけ数えるので、課0 の 50 人に当たる 2 つの検索語を交互に使う
+  for (let i = 0; i < 400; i++) assert.equal(g.call("adbSearchStaff", { query: i % 2 ? "所属:^課0$" : "所属:課0$" }).ok, true);
   const q = JSON.parse(g.env.userProps.get(QUOTA));
   assert.deepEqual([q.calls, q.lockedUntil], [430, 0]);
   const rem = g.call("adbGetSearchRemaining");

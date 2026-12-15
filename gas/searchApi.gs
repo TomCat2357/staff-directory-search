@@ -7,9 +7,14 @@
  * 結果を返すと人数の上限（窓・日・週・月のどれか）を超える検索は、結果を返さず SEARCH_LIMIT_EXCEEDED にする（数えない。条件を絞れば検索できる）。
  * 数値はどれも既定値で、スクリプトプロパティで上書きできる（limits.gs）。1 回の人数以外は "inf" で無制限にできる。
  *
+ * ページごとの取得: 1 回の呼び出しで返すのは、先頭 50 人（番号順。sort があれば、その 50 人の中を並べ替えた順）のうち
+ * offset から limit 人だけ（画面の 1 ページ分）。数えるのは返した人だけなので、見ていないページの人は枠を使わない。
+ * 検索の回数は、直前に数えた検索語と違うときだけ足す（同じ検索語のページ送り・並べ替えは数えない。件数は変わらず、新しい手がかりにならないため）。
+ *
  * 利用者ごとの状態は UserProperties（追い出されない）:
- *   addressDB.searchQuota.v2 = { windowEnd, calls, lockedUntil, carried }（時刻はミリ秒）
+ *   addressDB.searchQuota.v2 = { windowEnd, calls, lockedUntil, carried, lastQuery }（時刻はミリ秒）
  *     windowEnd = 窓の終わり（窓を始めたときの名簿キャッシュの失効時刻）。carried = 旧形式（v1）から持ち越した人数。
+ *     lastQuery = 直前に回数に数えた検索語のハッシュ（AdbSearchQueryKey_。検索語そのものは保存しない）。
  *   addressDB.searchQuotaSeen.v2.<i> = その窓で返した人の印（主メールアドレスを小文字にした SHA-256 の Base64 の先頭 8 文字）を
  *     区切りなしでつないだ文字列。1 値 9KB に収めるため 8,000 文字（1,000 人）ごとに分ける。
  *     メールアドレスそのものは保存しない。名簿が作り直されて番号が振り直されても同じ人は 1 人と数える（純粋な人数）。
@@ -32,6 +37,44 @@ var ADB_SEARCH_LEGACY_QUOTA_PROPERTY = "addressDB.searchQuota.v1"; // 番号で�
 var ADB_SEARCH_TOKEN_LEN = 8;            // 人の印の長さ（Base64 で 48 ビット。数万人でも偶然の一致はほぼ起きない）
 var ADB_SEARCH_SEEN_CHUNK_CHARS = 8000;  // 印を保存する 1 値の長さ（1,000 人分。UserProperties の 1 値 9KB に収める）
 var ADB_SEARCH_LOCK_WAIT_MS = 10000;
+var ADB_SEARCH_SORT_KEYS = ["name", "email", "email2", "phone", "department", "title"]; // 並べ替えられる列（画面に出す列だけ）
+var ADB_SEARCH_SORT_COLUMN = { name: 0, email: 3, email2: 4, phone: 5, department: 6, title: 7 }; // 名簿の行（ADB_ROSTER_FIELDS）の位置
+
+/** 検索語の印（直前の検索語と同じかを見るだけ。SHA-256 の Base64 の先頭 12 文字）。 */
+function AdbSearchQueryKey_(query) {
+  var digest = Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, "q:" + query, Utilities.Charset.UTF_8);
+  return Utilities.base64Encode(digest).slice(0, 12);
+}
+
+/**
+ * ページの指定 { offset, limit, sort } を読む。省略時は offset 0・limit maxRows・並べ替えなし（従来どおり先頭から全部）。
+ * offset は 0 以上の整数、limit は 1〜maxRows の整数、sort は null か { key: 画面の列, dir: "asc"|"desc" }。不正は BAD_REQUEST。
+ */
+function AdbSearchPageParams_(payload, maxRows) {
+  var bad = function() { return AdbError_("BAD_REQUEST", "検索の指定が正しくありません。画面を読み込み直してください"); };
+  var isInt = function(v) { return typeof v === "number" && isFinite(v) && Math.floor(v) === v; };
+  var offset = payload.offset === undefined ? 0 : payload.offset;
+  var limit = payload.limit === undefined ? maxRows : payload.limit;
+  if (!isInt(offset) || offset < 0 || !isInt(limit) || limit < 1 || limit > maxRows) throw bad();
+  var sort = payload.sort === undefined ? null : payload.sort;
+  if (sort !== null) {
+    if (typeof sort !== "object" || ADB_SEARCH_SORT_KEYS.indexOf(sort.key) < 0 || (sort.dir !== "asc" && sort.dir !== "desc")) throw bad();
+    sort = { key: sort.key, dir: sort.dir };
+  }
+  return { offset: offset, limit: limit, sort: sort };
+}
+
+/** hits（番号順）を sort の列で並べ替えた新しい配列。同じ値は番号順（昇順・降順とも）。sort が null ならそのまま。 */
+function AdbSearchSortHits_(hits, sort) {
+  if (!sort) return hits;
+  var col = ADB_SEARCH_SORT_COLUMN[sort.key];
+  var sign = sort.dir === "desc" ? -1 : 1;
+  var text = function(v) { return v === null || v === undefined ? "" : String(v); };
+  return hits.slice().sort(function(a, b) {
+    var cmp = text(a.row[col]).localeCompare(text(b.row[col]), "ja");
+    return cmp ? sign * cmp : a.num - b.num;
+  });
+}
 
 /**
  * 名簿の 1 行（[name, family, given, email, ...]）から、その人の印（主メールアドレスを小文字にした SHA-256 の先頭 8 文字）を作る。
@@ -54,6 +97,7 @@ function AdbSearchLegacyQuotaParse_(raw, now) {
     calls: Number(q.calls) || 0,
     lockedUntil: Number(q.lockedUntil) || 0,
     carried: (Number(q.carried) || 0) + (Array.isArray(q.nums) ? q.nums.length : 0),
+    lastQuery: "",
     seen: ""
   };
 }
@@ -81,6 +125,7 @@ function AdbSearchQuotaLoad_(all, now) {
     calls: Number(q.calls) || 0,
     lockedUntil: Number(q.lockedUntil) || 0,
     carried: Number(q.carried) || 0,
+    lastQuery: typeof q.lastQuery === "string" ? q.lastQuery : "",
     seen: seen
   };
 }
@@ -102,7 +147,7 @@ function AdbSearchQuotaSave_(props, all, q) {
     if (!/^\d+$/.test(idx) || Number(idx) >= n) props.deleteProperty(key);
   }
   if (all[ADB_SEARCH_LEGACY_QUOTA_PROPERTY] !== undefined) props.deleteProperty(ADB_SEARCH_LEGACY_QUOTA_PROPERTY);
-  props.setProperty(ADB_SEARCH_QUOTA_PROPERTY, JSON.stringify({ windowEnd: q.windowEnd, calls: q.calls, lockedUntil: q.lockedUntil, carried: q.carried }));
+  props.setProperty(ADB_SEARCH_QUOTA_PROPERTY, JSON.stringify({ windowEnd: q.windowEnd, calls: q.calls, lockedUntil: q.lockedUntil, carried: q.carried, lastQuery: q.lastQuery }));
 }
 
 /** 日本時間の日付 "yyyy-MM-dd" の 0 時（ミリ秒）。 */
@@ -171,11 +216,13 @@ function AdbSearchExceedError_(room) {
 }
 
 /**
- * 今回返す人の印 tokens（AdbSearchPersonToken_ の結果）を数えて状態に書く（tokens が空 = 該当なしは数えない）。
+ * 今回返す人の印 tokens（AdbSearchPersonToken_ の結果）を数えて状態に書く。total = 該当件数（0 = 該当なしは数えない）。
+ * queryKey（AdbSearchQueryKey_）が直前に数えた検索語と同じなら回数は足さない（ページ送り・並べ替え）。違えば 1 回と数える
+ * （ページが空（offset が範囲外）でも数える。件数だけを回数に数えずに取らせないため）。
  * 残りはブラウザへ返さない。「記録してから返す」ため、呼び出し側は成功してから行を返すこと。
  * 拒否（SEARCH_LIMIT・SEARCH_LIMIT_EXCEEDED）・ロックが取れない（TEMPORARY_ERROR）・書き込みの失敗は例外。
  */
-function AdbSearchRecord_(meta, tokens, limits) {
+function AdbSearchRecord_(meta, tokens, limits, queryKey, total) {
   var lock = LockService.getUserLock();
   if (!lock.tryLock(ADB_SEARCH_LOCK_WAIT_MS)) throw AdbError_("TEMPORARY_ERROR", "検索が混み合っています。しばらくしてからやり直してください");
   try {
@@ -188,8 +235,8 @@ function AdbSearchRecord_(meta, tokens, limits) {
     var windowUntil = AdbSearchWindowLockedUntil_(q, limits, now);
     if (periodUntil || windowUntil) throw AdbSearchLimitError_(Math.max(periodUntil, windowUntil));
     // 該当なしは回数に数えず、状態も書かない（上限中の拒否は上で済ませてある。0 件かどうかを上限中に知られないため）
-    if (!tokens.length) return;
-    if (!q) q = { windowEnd: meta.expireAt, calls: 0, lockedUntil: 0, carried: 0, seen: "" };
+    if (!total) return;
+    if (!q) q = { windowEnd: meta.expireAt, calls: 0, lockedUntil: 0, carried: 0, lastQuery: "", seen: "" };
     var known = {};
     for (var pos = 0; pos < q.seen.length; pos += ADB_SEARCH_TOKEN_LEN) known[q.seen.substr(pos, ADB_SEARCH_TOKEN_LEN)] = true;
     var fresh = [];
@@ -203,7 +250,10 @@ function AdbSearchRecord_(meta, tokens, limits) {
     var room = Math.min(limits.windowMaxPeople - AdbSearchQuotaPeople_(q), limits.dayMaxPeople - d.dayPeople,
       limits.weekMaxPeople - d.weekPeople, limits.monthMaxPeople - d.monthPeople);
     if (added > room) throw AdbSearchExceedError_(room);
-    q.calls += 1;
+    if (q.lastQuery !== queryKey) {
+      q.calls += 1;
+      q.lastQuery = queryKey;
+    }
     q.seen += fresh.join("");
     d.dayPeople += added;
     d.weekPeople += added;
@@ -219,9 +269,11 @@ function AdbSearchRecord_(meta, tokens, limits) {
 
 /**
  * 公開API: 職員を検索する。
- * @param {Object} payload { query: string }（UTF-8 で 4096 バイトまで）
- * @return {Object} { ok, total, rows, updatedAt }（残りの人数・回数は返さない）
- *   rows は番号の小さい順に最大 50 人（既定。ADB_SEARCH_MAX_ROWS）の { name, email, email2, phone, department, title }。
+ * @param {Object} payload { query: string（UTF-8 で 4096 バイトまで）, offset?, limit?, sort?: { key, dir } }（AdbSearchPageParams_）
+ * @return {Object} { ok, total, available, offset, rows, updatedAt, generation }（残りの人数・回数は返さない）
+ *   見られるのは番号の小さい順に最大 50 人（既定。ADB_SEARCH_MAX_ROWS）で、available = その人数（min(total, 50)）。
+ *   rows はその 50 人（sort があれば並べ替えた順）の offset から limit 人の { name, email, email2, phone, department, title }。
+ *   generation = 名簿キャッシュの世代（変われば番号が振り直されたので、ブラウザは受け取り済みのページを捨てる）。
  *   空の検索（値の無い検索語）は何も返さず、回数にも人数にも数えない。エラー時は rows も total も返さない。
  */
 function adbSearchStaff(payload) {
@@ -233,23 +285,28 @@ function adbSearchStaff(payload) {
     var scriptProps = PropertiesService.getScriptProperties().getProperties(); // 読み出しは 1 回
     var cfg = AdbSheetConfigFromProps_(scriptProps);
     var limits = AdbLimitsFromProps_(scriptProps);
+    var pageOpt = AdbSearchPageParams_(payload, limits.maxRows);
     var roster = AdbRosterGet_(cfg);
     AdbRosterEnsureAccess_(cfg, roster);
     var tree = AdbParseSearchQuery_(query);
     if (AdbSearchTreeIsEmpty_(tree)) { // 空の検索は検索せず、数えず、状態も書かない
-      return { ok: true, total: 0, rows: [], updatedAt: roster.meta.updatedAt };
+      return { ok: true, total: 0, available: 0, offset: pageOpt.offset, rows: [], updatedAt: roster.meta.updatedAt, generation: roster.meta.gen };
     }
     var found = AdbSearchRoster_(roster.rows, tree, limits.maxRows);
-    var tokens = found.hits.map(function(h) { return AdbSearchPersonToken_(h.row); });
-    AdbSearchRecord_(roster.meta, tokens, limits);
+    var shown = AdbSearchSortHits_(found.hits, pageOpt.sort).slice(pageOpt.offset, pageOpt.offset + pageOpt.limit);
+    var tokens = shown.map(function(h) { return AdbSearchPersonToken_(h.row); });
+    AdbSearchRecord_(roster.meta, tokens, limits, AdbSearchQueryKey_(query), found.total);
     return {
       ok: true,
       total: found.total,
-      rows: found.hits.map(function(h) {
+      available: found.hits.length,
+      offset: pageOpt.offset,
+      rows: shown.map(function(h) {
         var r = h.row; // [name, family, given, email, email2, phone, department, title]
         return { name: r[0], email: r[3], email2: r[4], phone: r[5], department: r[6], title: r[7] };
       }),
-      updatedAt: roster.meta.updatedAt
+      updatedAt: roster.meta.updatedAt,
+      generation: roster.meta.gen
     };
   });
 }
