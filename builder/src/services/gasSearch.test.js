@@ -549,44 +549,69 @@ test("1 週 2,000 人（月曜 0 時区切り）: 日・月が変わっても週
   assert.deepEqual(period(g), { day: "2027-01-04", dayPeople: 50, week: "2027-01-04", weekPeople: 50, month: "2027-01", monthPeople: 90 });
 });
 
-test("時限付きリセットキー adbResetSearchQuota: 正しいキーなら窓・日・週・月の人数と回数をすべて 0 に。期限切れ・違うキー・未設定は無効。同じキーは 1 人 1 回", () => {
+test("時限付きリセットキー adbResetSearchQuota: ADB_SEARCH_RESET_KEYS（JSON）のキーなら窓・日・週・月の人数と回数をすべて 0 に。期限切れ・違うキー・未設定は無効", () => {
   const rows = Array.from({ length: 3000 }, (_, i) => person(i, { department: `課${Math.floor(i / 50)}` }));
-  const KEY = "himitsu-2026";
-  const g = setup(rows, { props: { ADB_SHARED_SHEET_URL: URL, ADB_SEARCH_RESET_KEY: KEY, ADB_SEARCH_RESET_KEY_EXPIRES: "2026-12-20" } });
+  const KEYS = { "himitsu-2026": "2026-12-20", "kigen-ari-key": "2026-12-21 18:00", short: "2027-01-01", "bad-date-key": "2026-02-30", "not-string-key": 1 };
+  const g = setup(rows, { props: { ADB_SHARED_SHEET_URL: URL, ADB_SEARCH_RESET_KEYS: JSON.stringify(KEYS) } });
   at(g, jst(2026, 12, 10, 9));
   for (let d = 0; d < 10; d++) assert.equal(search(g, `所属:^課${d}$`).ok, true);
   assert.equal(search(g, "所属:^課10$").code, "SEARCH_LIMIT", "日の 500 人で止まる");
   const reset = (k) => g.call("adbResetSearchQuota", k);
-  for (const bad of ["違うキー", "", null, 123, "x".repeat(2000)]) assert.deepEqual([reset(bad).ok, reset(bad).code], [false, "RESET_KEY_INVALID"], String(bad));
+  for (const bad of ["違うキー", "", "   ", null, 123, "x".repeat(2000), "short", "bad-date-key", "not-string-key"]) {
+    assert.deepEqual([reset(bad).ok, reset(bad).code], [false, "RESET_KEY_INVALID"], String(bad));
+  }
+  assert.equal(g.env.props.has("ADB_SEARCH_RESET_USED"), false, "無効なキーでは何も書かない");
   assert.equal(search(g, "所属:^課10$").code, "SEARCH_LIMIT", "違うキーでは戻らない");
-  assert.deepEqual(reset(` ${KEY} `), { ok: true });
+  assert.deepEqual(reset(" himitsu-2026 "), { ok: true });
   const keys = [...g.env.userProps.keys()];
   assert.ok(!keys.some((k) => k === QUOTA || k === PERIOD || k.startsWith(SEEN)), "記録を消す");
-  assert.ok(![...g.env.userProps.values()].join("").includes(KEY), "キーそのものは保存しない");
-  const full = { ok: true, people: 500, searches: 300, windowPeople: 500, dayPeople: 500, weekPeople: 2000, monthPeople: 2000 };
-  assert.deepEqual(g.call("adbGetSearchRemaining"), full);
+  assert.deepEqual(g.call("adbGetSearchRemaining"), { ok: true, people: 500, searches: 300, windowPeople: 500, dayPeople: 500, weekPeople: 2000, monthPeople: 2000 });
   assert.equal(search(g, "所属:^課10$").ok, true, "また検索できる");
-  assert.deepEqual([reset(KEY).ok, reset(KEY).code], [false, "RESET_KEY_USED"], "同じキーは 1 回だけ");
-  g.env.props.set("ADB_SEARCH_RESET_KEY_EXPIRES", "2026-12-21 18:00"); // 期限を変えれば新しいキー
-  assert.deepEqual(reset(KEY), { ok: true });
-  // 期限: 日付だけならその日の終わりまで。過ぎたら無効
-  at(g, jst(2026, 12, 21, 17, 59));
-  g.env.props.set("ADB_SEARCH_RESET_KEY", "another-key");
-  assert.equal(reset("another-key").ok, true);
-  g.env.props.set("ADB_SEARCH_RESET_KEY", "third-key!");
+  assert.ok(!g.env.props.get("ADB_SEARCH_RESET_USED").includes("himitsu"), "使用済みの記録にキーそのものは書かない");
+  assert.deepEqual([reset("himitsu-2026").ok, reset("himitsu-2026").code], [false, "RESET_KEY_USED"], "同じ人でも 2 回目は使えない");
+  // 期限: 日付だけならその日の終わりまで。時刻つきはその時刻まで
+  at(g, jst(2026, 12, 21, 0, 0));
+  g.env.props.set("ADB_SEARCH_RESET_KEYS", JSON.stringify({ ...KEYS, "himitsu-2026": "2026-12-25", "next-day-key": "2026-12-20" }));
+  assert.equal(reset("next-day-key").code, "RESET_KEY_INVALID", "日付だけの期限はその日の終わりまで");
+  assert.equal(reset("himitsu-2026").code, "RESET_KEY_USED", "期限を延ばしても使ったキーは使えない");
   at(g, jst(2026, 12, 21, 18, 0));
-  assert.equal(reset("third-key!").code, "RESET_KEY_INVALID", "期限ちょうどで無効");
-  // 期限が無い・読めない・キーが短い（8 文字未満）なら使えない
-  for (const [k, e] of [["third-key!", ""], ["third-key!", "あした"], ["third-key!", "2026-02-30"], ["short", "2027-01-01"]]) {
-    g.env.props.set("ADB_SEARCH_RESET_KEY", k);
-    g.env.props.set("ADB_SEARCH_RESET_KEY_EXPIRES", e);
-    assert.equal(reset(k).code, "RESET_KEY_INVALID", `${k} ${e}`);
+  assert.equal(reset("kigen-ari-key").code, "RESET_KEY_INVALID", "期限ちょうどで無効");
+  // 未設定・JSON でない・配列
+  for (const raw of [undefined, "", "{壊れた", "[\"himitsu-2026\"]", "\"x\""]) {
+    if (raw === undefined) g.env.props.delete("ADB_SEARCH_RESET_KEYS"); else g.env.props.set("ADB_SEARCH_RESET_KEYS", raw);
+    assert.equal(reset("kigen-ari-key").code, "RESET_KEY_INVALID", String(raw));
   }
-  g.env.props.delete("ADB_SEARCH_RESET_KEY");
-  assert.equal(reset("").code, "RESET_KEY_INVALID", "未設定");
   const exp = g.context.AdbSearchResetExpires_;
   assert.equal(exp("2026-12-20"), jst(2026, 12, 21, 0, 0));
   assert.equal(exp("２０２６/１２/２０ ９:３０"), jst(2026, 12, 20, 9, 30), "全角・スラッシュも可");
+});
+
+test("リセットキーはシステム全体で 1 回: 誰かが使えば、ほかの人も使えない。スクリプトロックが取れなければ TEMPORARY_ERROR で何もしない", () => {
+  const props = { ADB_SHARED_SHEET_URL: URL, ADB_SEARCH_RESET_KEYS: JSON.stringify({ "shared-key-01": "2099-12-31", "shared-key-02": "2099-12-31" }) };
+  const a = setup(OLD, { props });
+  assert.equal(search(a, "総務").ok, true);
+  assert.deepEqual(a.call("adbResetSearchQuota", "shared-key-01"), { ok: true });
+  // 別の利用者（UserProperties は別、スクリプトプロパティは共有）
+  const b = setup(OLD, { props: Object.fromEntries(a.env.props) });
+  assert.equal(search(b, "総務").ok, true);
+  assert.equal(b.call("adbResetSearchQuota", "shared-key-01").code, "RESET_KEY_USED");
+  assert.equal(b.env.userProps.has(QUOTA), true, "使えなければ記録は消さない");
+  b.env.lockHeld = true;
+  assert.equal(b.call("adbResetSearchQuota", "shared-key-02").code, "TEMPORARY_ERROR");
+  assert.equal(b.env.userProps.has(QUOTA), true);
+  b.env.lockHeld = false;
+  assert.deepEqual(b.call("adbResetSearchQuota", "shared-key-02"), { ok: true });
+  assert.equal(b.env.userProps.has(QUOTA), false);
+  assert.equal(Object.keys(JSON.parse(b.env.props.get("ADB_SEARCH_RESET_USED"))).length, 2);
+  // 1 年より前に使った記録は、設定から消えたキーの分だけ消す
+  const used = JSON.parse(b.env.props.get("ADB_SEARCH_RESET_USED"));
+  const old = Date.now() - 400 * 24 * 3600 * 1000;
+  b.env.props.set("ADB_SEARCH_RESET_USED", JSON.stringify({ ...Object.fromEntries(Object.keys(used).map((k) => [k, old])), "gone-key-hash1": old }));
+  b.env.props.set("ADB_SEARCH_RESET_KEYS", JSON.stringify({ "shared-key-01": "2099-12-31", "shared-key-03": "2099-12-31" }));
+  assert.deepEqual(b.call("adbResetSearchQuota", "shared-key-03"), { ok: true });
+  const after = JSON.parse(b.env.props.get("ADB_SEARCH_RESET_USED"));
+  assert.equal(Object.keys(after).length, 2, "設定に残る shared-key-01 と、今使った shared-key-03");
+  assert.equal(b.call("adbResetSearchQuota", "shared-key-01").code, "RESET_KEY_USED");
 });
 
 test("入力の検証: 4096 バイト超・文字列でない query は QUERY_TOO_LONG。rows・total は返さず、状態も書かない", () => {
