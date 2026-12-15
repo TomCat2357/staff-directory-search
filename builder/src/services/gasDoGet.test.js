@@ -232,3 +232,40 @@ test("タブのアイコン: ドライブの画像は拡張子をクエリ末尾
   assert.equal(g4.env.faviconUrl, undefined);
   assert.equal(injected(g4, "__ADB_ICON_URL__"), "");
 });
+
+test("スクリプトプロパティのキーが無ければ doGet が既定値で作る（上限はコードの既定値、シートの参照・アイコンは none、リセットキーは {}）。ある値は書き換えない", () => {
+  const ALL = {
+    ADB_SHARED_SHEET_URL: "none", ADB_SHARED_SHEET_NAME: "none", ADB_ICON_URL: "none", ADB_ROSTER_EMAIL_FILTER: "^[st]",
+    ADB_SEARCH_MAX_ROWS: "50", ADB_SEARCH_WINDOW_MAX_PEOPLE: "500", ADB_SEARCH_WINDOW_MAX_CALLS: "300",
+    ADB_SEARCH_DAY_MAX_PEOPLE: "500", ADB_SEARCH_WEEK_MAX_PEOPLE: "2000", ADB_SEARCH_MONTH_MAX_PEOPLE: "2000",
+    ADB_PAGE_SIZE_OPTIONS: "10,15,20,50", ADB_DEFAULT_PAGE_SIZE: "50", ADB_SEARCH_DELAY_MAX_MS: "5000", ADB_SEARCH_DELAY_DEFAULT_MS: "800",
+    ADB_SEARCH_RESET_KEYS: "{}", ADB_SEARCH_RESET_USED: "{}",
+  };
+  // 何も無い
+  const g = load({ props: {} });
+  g.context.doGet({});
+  assert.deepEqual(Object.fromEntries(g.env.props), ALL);
+  assert.equal(injected(g, "__ADB_BOOT__").sheetConfigured, false, "URL が none なら未設定");
+  assert.equal(injected(g, "__ADB_ICON_URL__"), "");
+  // 2 回目は書かない（キーがそろっている）
+  const writes = [];
+  g.set(`PropertiesService.getScriptProperties = (function(real) { return function() { var p = real(); var set = p.setProperty; p.setProperty = function(k, v) { globalThis.__writes.push(k); return set(k, v); }; return p; }; })(PropertiesService.getScriptProperties)`);
+  g.context.__writes = writes;
+  g.context.doGet({});
+  assert.deepEqual(writes, []);
+  // 一部だけある: 無いキーだけを足し、ある値（空・不正な値も）は書き換えない
+  const g2 = load({ props: { ADB_SHARED_SHEET_URL: "https://docs.example.test/x", ADB_SEARCH_MAX_ROWS: "", ADB_SEARCH_DAY_MAX_PEOPLE: "inf", ADB_SEARCH_RESET_KEYS: '{"some-key-123":"2099-01-01"}' } });
+  g2.context.doGet({});
+  assert.deepEqual(Object.fromEntries(g2.env.props), { ...ALL, ADB_SHARED_SHEET_URL: "https://docs.example.test/x", ADB_SEARCH_MAX_ROWS: "", ADB_SEARCH_DAY_MAX_PEOPLE: "inf", ADB_SEARCH_RESET_KEYS: '{"some-key-123":"2099-01-01"}' });
+  assert.equal(injected(g2, "__ADB_BOOT__").sheetConfigured, true);
+});
+
+test("シートの参照・アイコンの none（大文字・小文字・前後の空白を問わない）は未設定と同じ。書けなくても doGet は画面を出す", () => {
+  const g = load({ props: { ADB_SHARED_SHEET_URL: " NONE ", ADB_SHARED_SHEET_NAME: "None", ADB_ICON_URL: "none" } });
+  assert.deepEqual(g.call("AdbSheetConfigFromProps_", { ADB_SHARED_SHEET_URL: " NONE ", ADB_SHARED_SHEET_NAME: "None" }), { url: "", tab: "", emailFilter: "^[st]" });
+  g.set(`PropertiesService.getScriptProperties = (function(real) { return function() { var p = real(); p.setProperty = function() { throw new Error("quota"); }; return p; }; })(PropertiesService.getScriptProperties)`);
+  g.context.doGet({});
+  assert.equal(injected(g, "__ADB_BOOT__").sheetConfigured, false);
+  assert.equal(injected(g, "__ADB_ICON_URL__"), "");
+  assert.equal(g.call("adbSearchStaff", { query: "田中" }).code, "SHEET_NOT_CONFIGURED");
+});

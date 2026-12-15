@@ -46,6 +46,8 @@ function adbDoGet_(e) {
   var scriptProps = null;
   try { userProps = PropertiesService.getUserProperties().getProperties() || {}; } catch (err) { userProps = null; }
   try { scriptProps = PropertiesService.getScriptProperties().getProperties() || {}; } catch (err) { scriptProps = null; }
+  // スクリプトプロパティのキーが無い項目だけ、既定値（シートの参照は "none"、リセットキーは "{}"）で作る（propDefaults.gs）。
+  AdbEnsureScriptPropDefaults_(scriptProps);
   // 利用者 ID（UserProperties の乱数。メールアドレスは取得しない）。
   var userId = userProps ? adbUserIdFromRawOrNull_(userProps[ADB_USER_ID_PROPERTY]) : null;
   var favorites = userProps ? adbFavoritesFromRawOrNull_(userId, userProps[ADB_FAVORITES_PROPERTY]) : null;
@@ -55,7 +57,7 @@ function adbDoGet_(e) {
   // アイコン（スクリプトプロパティ ADB_ICON_URL。画像の URL・ドライブのファイル ID・共有 URL。appIcon.gs が整形する）。
   // タブのアイコンにし、画面左上にも出せるようページへ渡す（未設定・使えない値なら ""）。
   var iconUrl = "";
-  try { iconUrl = scriptProps ? AdbParseIconUrl_(scriptProps[ADB_PROP_ICON_URL]) : ""; } catch (err) { iconUrl = ""; }
+  try { iconUrl = scriptProps && !AdbPropIsNone_(scriptProps[ADB_PROP_ICON_URL]) ? AdbParseIconUrl_(scriptProps[ADB_PROP_ICON_URL]) : ""; } catch (err) { iconUrl = ""; }
 
   // 以前の版が保存した「最後の検索語」は使わないので、残っていれば消す（残っている利用者の初回だけ書き込みが起きる）。
   if (userProps && Object.prototype.hasOwnProperty.call(userProps, ADB_LEGACY_LAST_QUERY_PROPERTY)) {

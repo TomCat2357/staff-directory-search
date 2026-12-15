@@ -166,11 +166,13 @@ test("ウェブアプリに管理者の機能・名簿全件の RPC は無い: �
   g.env.ss.addSheet("職員情報", gridOf(ROWS));
   g.env.ss.addSheet("メモ", [["x"]]);
   const before = JSON.stringify([g.env.ss.sheetNames(), g.env.ss.raw("職員情報").grid]);
+  const url = g.env.props.get("ADB_SHARED_SHEET_URL");
   readAll(g);
   g.call("adbGetSharedSheetInfo");
+  assert.deepEqual([...g.env.props.keys()], ["ADB_SHARED_SHEET_URL"], "読み取りの RPC はスクリプトプロパティを書かない");
   g.context.doGet({});
   assert.equal(JSON.stringify([g.env.ss.sheetNames(), g.env.ss.raw("職員情報").grid]), before);
   assert.deepEqual([g.env.triggers.length, g.env.mails.length, g.env.fetches.length, g.env.listCalls], [0, 0, 0, 0]);
-  assert.deepEqual([...g.env.props.keys()], ["ADB_SHARED_SHEET_URL"], "スクリプトプロパティも書かない");
+  assert.equal(g.env.props.get("ADB_SHARED_SHEET_URL"), url, "doGet は無いキーを既定値で足すだけで、ある値は書き換えない");
 });
 
