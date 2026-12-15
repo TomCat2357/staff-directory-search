@@ -355,43 +355,15 @@ function AdbPickRomajiEmail_(emails, primaryEmail) {
   return "";
 }
 
-// 名簿に載せる人の絞り込み（主メールアドレスに対する正規表現。大文字小文字は区別しない）。
-// スクリプトプロパティ ADB_ROSTER_EMAIL_FILTER で上書きできる。未設定・空・不正な正規表現は既定。
-// "*"（全角の ＊ も可）にすると絞り込まない（主メールアドレスのある全員）。
-// シート側（sheet/Code.gs）にも同じ設定があり、シートに書き出されていない人はここで広げても出ない。
-var ADB_ROSTER_EMAIL_FILTER_DEFAULT = "^[st]";
-var ADB_PROP_ROSTER_EMAIL_FILTER = "ADB_ROSTER_EMAIL_FILTER";
-var ADB_ROSTER_EMAIL_FILTER_ALL = "*";
-
-/** プロパティの値から、使う絞り込み（正規表現の文字列。"*" = 絞り込まない）を決める。 */
-function AdbRosterEmailFilterResolve_(raw) {
-  var s = raw === null || raw === undefined ? "" : String(raw).trim();
-  if (!s) return ADB_ROSTER_EMAIL_FILTER_DEFAULT;
-  if (s === "*" || s === "＊") return ADB_ROSTER_EMAIL_FILTER_ALL;
-  try { new RegExp(s, "i"); } catch (e) { return ADB_ROSTER_EMAIL_FILTER_DEFAULT; }
-  return s;
-}
-
-/** 絞り込みの判定関数。主メールアドレスが空の人は載せない。 */
-function AdbRosterEmailMatcher_(filter) {
-  var re = filter === ADB_ROSTER_EMAIL_FILTER_ALL ? null : new RegExp(filter, "i");
-  return function(email) {
-    var e = String(email === null || email === undefined ? "" : email).trim();
-    return e !== "" && (!re || re.test(e));
-  };
-}
-
 /**
- * シートから読んだ行（AdbDecodeStaffRow_ の結果）を、主メールが絞り込み（filter。AdbRosterEmailFilterResolve_ の結果）に合う人だけにし、
+ * シートから読んだ行（AdbDecodeStaffRow_ の結果。全セル空の行は除いてある）を、全員そのまま（メールアドレスで絞り込まない）
  * 検索用の行 [name, family, given, email, email2, phone, department, title] にする（emails は持たない）。
  * 正規化（AdbNormalizeJaText_）すると変わる列があれば、9 番目に正規化済みの 8 列（変わらない列は 0）を付ける（検索のたびに正規化しないため）。
  */
-function AdbPrepareRosterRows_(rows, filter) {
-  var isStaff = AdbRosterEmailMatcher_(filter === undefined ? ADB_ROSTER_EMAIL_FILTER_DEFAULT : filter);
+function AdbPrepareRosterRows_(rows) {
   var out = [];
   for (var i = 0; i < rows.length; i++) {
     var row = rows[i];
-    if (!isStaff(row.email)) continue;
     var split = AdbSplitName_(row);
     var r = [
       AdbToFullWidthKatakana_(row.name), split.family, split.given, row.email,

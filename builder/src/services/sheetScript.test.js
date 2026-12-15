@@ -28,7 +28,7 @@ const OLD_SHEET = [["取得年月日", "2000-01-01"], ["旧見出し"], ["旧デ
 // ------------------------------------------------------------ 書き出し
 test("書き出し: 1 回に収まらなければ続きトリガーで再開し、全件終わったら入れ替える。更新日時と自動更新を 1 行目に書く", () => {
   const pages = pagesOf(3, 2);
-  pages[1].push(fakeUser("a9999")); // s/t 始まりでない職員は書かない
+  pages[1].push(fakeUser("a9999")); // メールアドレスで絞り込まない（s/t 始まりでない職員も書く）
   const w = sheetGas({ pages });
   w.env.ss.addSheet("職員情報", OLD_SHEET);
 
@@ -40,7 +40,7 @@ test("書き出し: 1 回に収まらなければ続きトリガーで再開し�
   assert.equal(contTriggers(w).length, 1, "続きトリガーができる");
 
   w.context.adbPublishContinue();
-  assert.equal(JSON.parse(w.env.props.get("ADB_PUBLISH_STATE")).count, 4);
+  assert.equal(JSON.parse(w.env.props.get("ADB_PUBLISH_STATE")).count, 5);
   assert.equal(grid(w)[2][0], "旧データ");
   assert.equal(contTriggers(w).length, 1, "続きトリガーは 1 つだけ（作り直す）");
 
@@ -55,11 +55,11 @@ test("書き出し: 1 回に収まらなければ続きトリガーで再開し�
   assert.equal(new Date(Date.parse(g[0][3])).toISOString(), g[0][3], "完了した日時（ISO 8601）");
   assert.deepEqual(g[0].slice(4, 6), ["自動更新", "none"]);
   assert.deepEqual(g[1], ["氏名", "氏", "名", "mail1", "mail2", "所属電話番号", "所属", "役職", "全メールアドレス(JSON)"]);
-  assert.equal(g.length, 2 + 6);
+  assert.equal(g.length, 2 + 7);
   for (const r of g) for (const c of r) assert.equal(typeof c, "string");
-  assert.ok(g.slice(2).every((r) => /^s/.test(r[3])));
+  assert.ok(g.slice(2).some((r) => /^a9999/.test(r[3])), "s/t 始まりでない職員も書く");
   const last = lastResult(w);
-  assert.deepEqual([last.ok, last.count, last.trigger, last.by, last.at], [true, 6, "manual", ME, g[0][3]]);
+  assert.deepEqual([last.ok, last.count, last.trigger, last.by, last.at], [true, 7, "manual", ME, g[0][3]]);
 });
 
 test("書き出し: 本番シートが無い初回でも作れ、最初からあった他のシートは消える", () => {
@@ -461,16 +461,12 @@ test("ウェブアプリと共通の定数（名簿の列・1 行目のラベル
   const w = loadSheet({});
   const g = loadGas({});
   for (const v of ["ADB_STAFF_SHEET_COLUMNS", "ADB_SHEET_FETCHED_LABEL", "ADB_SHEET_UPDATED_LABEL", "ADB_SHEET_SCHEDULE_LABEL", "ADB_SHEET_DATETIME_FORMAT", "ADB_DEFAULT_SHEET_NAME",
-    "ADB_ROSTER_EMAIL_FILTER_DEFAULT", "ADB_PROP_ROSTER_EMAIL_FILTER", "ADB_ROSTER_EMAIL_FILTER_ALL"]) {
+  ]) {
     assert.deepEqual(JSON.parse(JSON.stringify(w.set(v))), JSON.parse(JSON.stringify(g.set(v))), v);
   }
-  // 名簿の絞り込みの解釈と判定も同じ
-  for (const raw of [null, "", " ", "*", "＊", "^a", "(壊れた", " ^T "]) {
-    const fw = w.call("AdbRosterEmailFilterResolve_", raw), fg = g.call("AdbRosterEmailFilterResolve_", raw);
-    assert.equal(fw, fg, String(raw));
-    for (const e of ["s1@x", "T1@x", "a1@x", "", " s2@x", null]) {
-      assert.equal(w.context.AdbRosterEmailMatcher_(fw)(e), g.context.AdbRosterEmailMatcher_(fg)(e), `${raw} ${e}`);
-    }
+  for (const name of ["AdbRosterEmailFilterResolve_", "AdbRosterEmailMatcher_", "ADB_PROP_ROSTER_EMAIL_FILTER"]) {
+    assert.equal(typeof w.context[name], "undefined", `名簿管理: ${name} は無い（絞り込みは削除）`);
+    assert.equal(typeof g.context[name], "undefined", `ウェブアプリ: ${name} は無い`);
   }
 });
 
@@ -485,22 +481,13 @@ test("appsscript.json: ウェブアプリはスプレッドシートのスコー
   for (const api of ["AdminDirectory.Groups", "UrlFetchApp", "SpreadsheetApp.create"]) assert.ok(!src.includes(api), `${api} を使わない（グループの出力は無い）`);
 });
 
-test("書き出しの絞り込み ADB_ROSTER_EMAIL_FILTER: \"*\" で全員、上書きした正規表現、不正な値は既定。1 回の書き出しの中では開始時の設定を使う", () => {
-  const run = (filter, changeMidway) => {
-    const pages = pagesOf(2, 2);
-    pages[0].push(fakeUser("a9999"));
-    pages[1].push(fakeUser("b8888"));
-    const w = sheetGas({ pages });
-    if (filter !== undefined) w.env.props.set("ADB_ROSTER_EMAIL_FILTER", filter);
-    start(w);
-    if (changeMidway !== undefined) w.env.props.set("ADB_ROSTER_EMAIL_FILTER", changeMidway);
-    for (let i = 0; i < 5 && w.env.props.has("ADB_PUBLISH_STATE"); i++) w.context.adbPublishContinue();
-    return grid(w).slice(2).map((r) => r[3][0]).join("");
-  };
-  assert.equal(run(undefined), "ssss", "既定は s/t 始まり");
-  assert.equal(run("*"), "ssassb", "\"*\" は全員");
-  assert.equal(run("＊"), "ssassb");
-  assert.equal(run("^[ab]"), "ab");
-  assert.equal(run("(壊れた"), "ssss", "不正な正規表現は既定");
-  assert.equal(run(undefined, "*"), "ssss", "途中で変えても開始時の設定");
+test("書き出しはメールアドレスで絞り込まない: 以前の設定 ADB_ROSTER_EMAIL_FILTER が残っていても全員を書く", () => {
+  const pages = pagesOf(2, 2);
+  pages[0].push(fakeUser("a9999"));
+  pages[1].push(fakeUser("b8888"));
+  const w = sheetGas({ pages });
+  w.env.props.set("ADB_ROSTER_EMAIL_FILTER", "^s");
+  start(w);
+  for (let i = 0; i < 5 && w.env.props.has("ADB_PUBLISH_STATE"); i++) w.context.adbPublishContinue();
+  assert.equal(grid(w).slice(2).map((r) => r[3][0]).join(""), "ssassb");
 });
