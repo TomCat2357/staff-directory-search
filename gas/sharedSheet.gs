@@ -7,8 +7,9 @@
  * （それらは指定スプレッドシートに貼り付けたスクリプト sheet/Code.gs が行う。管理者 = そのスプレッドシートの編集者）。
  *
  * スクリプトプロパティ（GAS の「プロジェクトの設定」で手で設定する）:
- *   ADB_SHARED_SHEET_URL   指定スプレッドシートの URL（必須）
- *   ADB_SHARED_SHEET_NAME  名簿シートの名前（普通は不要。空なら 1 枚目のシート）
+ *   ADB_SHARED_SHEET_URL   指定スプレッドシートの URL（必須。"none" は未設定と同じ）
+ *   ADB_SHARED_SHEET_NAME  名簿シートの名前（普通は不要。空・"none" なら 1 枚目のシート）
+ *   キーが無ければ doGet が "none" で作る（propDefaults.gs）
  *
  * 更新日時と自動更新の頻度は、名簿シートの 1 行目から読む（sheetFormat.gs）。doGet で毎回スプレッドシートを開かないよう、
  * スクリプトキャッシュに最大 6 時間（ADB_SHEET_META_CACHE_SEC）だけ覚える（どちらも機微でない値。URL やシート名は入れない）。
@@ -21,13 +22,13 @@ var ADB_SHEET_META_CACHE_PREFIX = "adb.sheetMeta.v1|";
 
 function AdbScriptProp_(name) {
   var v = PropertiesService.getScriptProperties().getProperty(name);
-  return v === null || v === undefined ? "" : String(v);
+  return v === null || v === undefined || AdbPropIsNone_(v) ? "" : String(v);
 }
 
 /** 読み出し済みのスクリプトプロパティ（getProperties の結果）から、指定スプレッドシートの設定 { url, tab } を作る。 */
 function AdbSheetConfigFromProps_(props) {
   var p = props || {};
-  var text = function(v) { return v === null || v === undefined ? "" : String(v).trim(); };
+  var text = function(v) { return v === null || v === undefined || AdbPropIsNone_(v) ? "" : String(v).trim(); }; // "none" は未設定
   return { url: text(p[ADB_PROP_SHEET_URL]), tab: text(p[ADB_PROP_SHEET_TAB]), emailFilter: AdbRosterEmailFilterResolve_(p[ADB_PROP_ROSTER_EMAIL_FILTER]) };
 }
 
