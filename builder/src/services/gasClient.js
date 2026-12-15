@@ -94,7 +94,7 @@ export const fetchSharedSheetStatus = () =>
 
 /**
  * 時限付きのリセットキーで、自分の検索の上限の記録（窓・日・週・月の人数と回数）を 0 に戻す（gas/searchReset.gs）。
- * 成功すれば { ok: true }。キーが違う・期限切れ（RESET_KEY_INVALID）・使用済み（RESET_KEY_USED）などは code 付きの例外。
+ * 成功すれば { ok: true }。キーが違う・期限切れ（RESET_KEY_INVALID）・使用済み（RESET_KEY_USED。キーはシステム全体で 1 回）などは code 付きの例外。
  */
 export const resetSearchQuota = (key) =>
   fetchGasApi("adbResetSearchQuota", key, "リセットできませんでした", { quiet: true });
