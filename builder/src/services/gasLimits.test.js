@@ -112,13 +112,13 @@ test("検索のスクリプトプロパティの読み出しは 1 回（シー�
   assert.equal(g.env.reads.script - before, 1);
 });
 
-test("窓の人数・回数は inf（大文字・小文字・全角・前後の空白を問わない）で無制限。他の項目は inf を受け付けない", () => {
+test("窓の人数・回数、日・週・月の人数は inf（大文字・小文字・全角・前後の空白を問わない）で無制限。1 回の人数は inf を受け付けない", () => {
   for (const inf of ["inf", "INF", "Inf", " iNf ", "ｉｎｆ", "ＩＮＦ"]) {
     const l = loadGas({}).context.AdbLimitsFromProps_({ ADB_SEARCH_WINDOW_MAX_PEOPLE: inf, ADB_SEARCH_WINDOW_MAX_CALLS: inf }); // Infinity は JSON にできないので直接見る
     assert.deepEqual([l.windowMaxPeople, l.windowMaxCalls], [Infinity, Infinity], inf);
   }
-  const other = limitsOf({ ADB_SEARCH_MAX_ROWS: "inf", ADB_SEARCH_DAY_MAX_PEOPLE: "inf", ADB_SEARCH_WEEK_MAX_PEOPLE: "inf", ADB_SEARCH_MONTH_MAX_PEOPLE: "inf" });
-  assert.deepEqual([other.maxRows, other.dayMaxPeople, other.weekMaxPeople, other.monthMaxPeople], [50, 500, 2000, 2000]);
+  const p = loadGas({}).context.AdbLimitsFromProps_({ ADB_SEARCH_MAX_ROWS: "inf", ADB_SEARCH_DAY_MAX_PEOPLE: "Inf", ADB_SEARCH_WEEK_MAX_PEOPLE: "ＩＮＦ", ADB_SEARCH_MONTH_MAX_PEOPLE: " inf " });
+  assert.deepEqual([p.maxRows, p.dayMaxPeople, p.weekMaxPeople, p.monthMaxPeople], [50, Infinity, Infinity, Infinity]);
 });
 
 test("検索は inf の窓の上限で止まらない（人数・回数）。残りは \"inf\"、人数は日・週・月の残りで決まる", () => {
@@ -135,6 +135,21 @@ test("検索は inf の窓の上限で止まらない（人数・回数）。残
   for (let d = 0; d < 10; d++) assert.equal(g2.call("adbSearchStaff", { query: `所属:^課${d}$` }).ok, true);
   assert.equal(g2.call("adbSearchStaff", { query: "所属:^課10$" }).code, "SEARCH_LIMIT");
   assert.deepEqual([g2.call("adbGetSearchRemaining").windowPeople, g2.call("adbGetSearchRemaining").searches], ["inf", 290]);
+});
+
+test("日・週・月も inf にすれば、その項目では止まらない。すべて inf なら残りはすべて \"inf\"", () => {
+  const rows = Array.from({ length: 1500 }, (_, i) => person(i, { department: `課${Math.floor(i / 50)}` }));
+  const all = { ADB_SEARCH_WINDOW_MAX_PEOPLE: "inf", ADB_SEARCH_WINDOW_MAX_CALLS: "inf", ADB_SEARCH_DAY_MAX_PEOPLE: "inf", ADB_SEARCH_WEEK_MAX_PEOPLE: "inf", ADB_SEARCH_MONTH_MAX_PEOPLE: "inf" };
+  const g = setup(rows, all);
+  for (let d = 0; d < 30; d++) assert.equal(g.call("adbSearchStaff", { query: `所属:^課${d}$` }).ok, true, `課${d}`);
+  assert.deepEqual(g.call("adbGetSearchRemaining"), { ok: true, people: "inf", searches: "inf", windowPeople: "inf", dayPeople: "inf", weekPeople: "inf", monthPeople: "inf" });
+  // 日だけ有限: 日の上限で止まり、週・月は inf のまま
+  const g2 = setup(rows, { ...all, ADB_SEARCH_DAY_MAX_PEOPLE: "100" });
+  assert.equal(g2.call("adbSearchStaff", { query: "所属:^課0$" }).ok, true);
+  assert.equal(g2.call("adbSearchStaff", { query: "所属:^課1$" }).ok, true);
+  assert.equal(g2.call("adbSearchStaff", { query: "所属:^課2$" }).code, "SEARCH_LIMIT");
+  const rem = g2.call("adbGetSearchRemaining");
+  assert.deepEqual([rem.people, rem.dayPeople, rem.weekPeople, rem.monthPeople], [0, 0, "inf", "inf"]);
 });
 
 test("doGet は画面の分だけ（1 回の人数・選択肢・遅延）を __ADB_LIMITS__ として渡す。窓・日・週・月の上限は渡さない", () => {

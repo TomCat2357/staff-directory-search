@@ -9,15 +9,15 @@
  *   ADB_SEARCH_MAX_ROWS            50            1 以上     1 回の検索で返す人数（上限なし）
  *   ADB_SEARCH_WINDOW_MAX_PEOPLE   500           1 以上・inf 窓（名簿キャッシュの有効な間）に表示できる人数（メールアドレスのハッシュで重複なし。上限なし）
  *   ADB_SEARCH_WINDOW_MAX_CALLS    300           1〜100000・inf 窓の間の検索回数
- *   ADB_SEARCH_DAY_MAX_PEOPLE      500           1〜1000000 1 日（日本時間の 0 時区切り）に表示できる人数の累計
- *   ADB_SEARCH_WEEK_MAX_PEOPLE     2000          1〜1000000 1 週（日本時間の月曜 0 時区切り）に表示できる人数の累計
- *   ADB_SEARCH_MONTH_MAX_PEOPLE    2000          1〜1000000 1 か月（暦の月）に表示できる人数の累計
+ *   ADB_SEARCH_DAY_MAX_PEOPLE      500           1〜1000000・inf 1 日（日本時間の 0 時区切り）に表示できる人数の累計
+ *   ADB_SEARCH_WEEK_MAX_PEOPLE     2000          1〜1000000・inf 1 週（日本時間の月曜 0 時区切り）に表示できる人数の累計
+ *   ADB_SEARCH_MONTH_MAX_PEOPLE    2000          1〜1000000・inf 1 か月（暦の月）に表示できる人数の累計
  *   ADB_PAGE_SIZE_OPTIONS          10,15,20,50   1 ページの表示件数の選択肢（カンマ・空白区切りの整数。1 以上、10 個まで）
  *   ADB_DEFAULT_PAGE_SIZE          50            1 ページの表示件数の既定（選択肢のどれか）
  *   ADB_SEARCH_DELAY_MAX_MS        5000          0〜60000   検索の遅延（ミリ秒）として入力できる最大
  *   ADB_SEARCH_DELAY_DEFAULT_MS    800           0〜最大    検索の遅延の既定
  *
- * 窓ごとの人数・回数は "inf"（大文字・小文字は問わない。全角も可）で無制限にできる（Infinity として持つ）。
+ * 窓ごとの人数・回数と、1 日・1 週・1 か月の人数は "inf"（大文字・小文字は問わない。全角も可）で無制限にできる（Infinity として持つ）。
  * 1 回の人数・窓ごとの人数には上限を設けない（9 桁まで）。窓の中で返した人の印（8 文字）は UserProperties に 1,000 人ずつ分けて覚える。
  * UserProperties は全体で 500KB までなので、1 つの窓で覚えられるのはおよそ 5 万人まで（超えると記録できず検索がエラーになる）。
  * 選択肢のうち 1 回の検索で返る人数より多いものは、1 回の人数と同じ値にする（そのうえで同じ値は 1 つにまとめる）。
@@ -113,9 +113,9 @@ function AdbLimitsFromProps_(props) {
     maxRows: maxRows,
     windowMaxPeople: pick(AdbLimitIntOrInf_(p[ADB_PROP_SEARCH_WINDOW_MAX_PEOPLE], 1, ADB_LIMIT_NO_MAX), D.windowMaxPeople),
     windowMaxCalls: pick(AdbLimitIntOrInf_(p[ADB_PROP_SEARCH_WINDOW_MAX_CALLS], 1, 100000), D.windowMaxCalls),
-    dayMaxPeople: pick(AdbLimitInt_(p[ADB_PROP_SEARCH_DAY_MAX_PEOPLE], 1, 1000000), D.dayMaxPeople),
-    weekMaxPeople: pick(AdbLimitInt_(p[ADB_PROP_SEARCH_WEEK_MAX_PEOPLE], 1, 1000000), D.weekMaxPeople),
-    monthMaxPeople: pick(AdbLimitInt_(p[ADB_PROP_SEARCH_MONTH_MAX_PEOPLE], 1, 1000000), D.monthMaxPeople),
+    dayMaxPeople: pick(AdbLimitIntOrInf_(p[ADB_PROP_SEARCH_DAY_MAX_PEOPLE], 1, 1000000), D.dayMaxPeople),
+    weekMaxPeople: pick(AdbLimitIntOrInf_(p[ADB_PROP_SEARCH_WEEK_MAX_PEOPLE], 1, 1000000), D.weekMaxPeople),
+    monthMaxPeople: pick(AdbLimitIntOrInf_(p[ADB_PROP_SEARCH_MONTH_MAX_PEOPLE], 1, 1000000), D.monthMaxPeople),
     pageSizeOptions: options,
     defaultPageSize: defaultPageSize,
     searchDelayMaxMs: delayMax,

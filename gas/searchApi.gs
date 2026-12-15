@@ -5,7 +5,7 @@
  * 返した人を（主メールアドレスのハッシュで）重複なしで数え、500 人に達したら（または検索 300 回に達したら）名簿のキャッシュが有効な間は検索できない。
  * これとは別に、日（日本時間の 0 時区切り）・週（日本時間の月曜 0 時区切り）・月（暦の月）ごとの累計人数にも上限がある（1 日 500 人・1 週 2,000 人・1 か月 2,000 人）。
  * 結果を返すと人数の上限（窓・日・週・月のどれか）を超える検索は、結果を返さず SEARCH_LIMIT_EXCEEDED にする（数えない。条件を絞れば検索できる）。
- * 数値はどれも既定値で、スクリプトプロパティで上書きできる（limits.gs）。窓の人数・回数は "inf" で無制限にできる。
+ * 数値はどれも既定値で、スクリプトプロパティで上書きできる（limits.gs）。1 回の人数以外は "inf" で無制限にできる。
  *
  * 利用者ごとの状態は UserProperties（追い出されない）:
  *   addressDB.searchQuota.v2 = { windowEnd, calls, lockedUntil, carried }（時刻はミリ秒）
@@ -259,7 +259,7 @@ function adbSearchStaff(payload) {
  * 読むだけで、回数にも人数にも数えず、状態も書かない。窓が切れていれば（または未検索なら）窓の分は上限いっぱい。
  * @return {Object} { ok, people, searches, windowPeople, dayPeople, weekPeople, monthPeople }
  *   people = 今あと何人表示できるか（窓・日・週・月の残りの少ない方）。windowPeople / dayPeople / weekPeople / monthPeople = それぞれの残り。
- *   窓の人数・回数が無制限（"inf"）なら windowPeople / searches は "inf"。
+ *   無制限（"inf"）の項目の残りは "inf"（すべて無制限なら people も "inf"）。
  */
 function adbGetSearchRemaining() {
   return AdbSafeCall_(function() {
@@ -277,12 +277,12 @@ function adbGetSearchRemaining() {
     var out = function(n) { return n === Infinity ? "inf" : n; };
     return {
       ok: true,
-      people: Math.min(windowPeople, dayPeople, weekPeople, monthPeople),
+      people: out(Math.min(windowPeople, dayPeople, weekPeople, monthPeople)),
       searches: out(searches),
       windowPeople: out(windowPeople),
-      dayPeople: dayPeople,
-      weekPeople: weekPeople,
-      monthPeople: monthPeople
+      dayPeople: out(dayPeople),
+      weekPeople: out(weekPeople),
+      monthPeople: out(monthPeople)
     };
   });
 }
