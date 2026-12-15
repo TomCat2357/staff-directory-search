@@ -390,7 +390,7 @@ test("300 回: 300 回目は返り、301 回目は拒否。窓の終わり（名
   assert.equal(r.ok, true, "300 回目は返る");
   assert.deepEqual(left(g), { people: 498, searches: 0 });
   assert.equal(search(g, alt(301)).code, "SEARCH_LIMIT");
-  assert.equal(search(g, alt(300)).code, "SEARCH_LIMIT", "同じ検索語のページ送りも止まる");
+  assert.equal(search(g, alt(300)).ok, true, "直前と同じ検索語（ページ送り）は回数の上限で止めない");
   assert.equal(search(g, "").ok, true, "空の検索は状態を読むだけ");
   // 窓の終わりを過ぎる（名簿のキャッシュも切れて作り直される）
   g.env.timeShift += 21600 * 1000;
@@ -403,7 +403,7 @@ test("300 回: 300 回目は返り、301 回目は拒否。窓の終わり（名
 test("lockedUntil / windowEnd を過ぎると、名簿の gen が同じでも窓はリセットされる", () => {
   const g = setup(OLD);
   for (let i = 0; i < 300; i++) search(g, alt(i));
-  assert.equal(search(g, "総務").code, "SEARCH_LIMIT");
+  assert.equal(search(g, "総務課").code, "SEARCH_LIMIT", "直前（総務）と違う検索語は止める");
   const q = quota(g);
   g.env.userProps.set(QUOTA, JSON.stringify({ ...q, windowEnd: Date.now() - 1, lockedUntil: Date.now() - 1 }));
   const r = search(g, "総務");
@@ -907,4 +907,41 @@ test("ページ: 不正な offset・limit・sort は BAD_REQUEST（rows・total 
   }
   assert.equal(g.env.userProps.has(QUOTA), false);
   assert.equal(page(g, "総務課", { offset: 0, limit: 10, sort: null }).ok, true, "sort: null は並べ替えなし");
+});
+
+test("回数の上限に達しても、直前の検索語のページ送り・並べ替えはできる。人数の上限を超えるなら止める", () => {
+  const rows = Array.from({ length: 200 }, (_, i) => person(i, { department: `課${Math.floor(i / 50)}` }));
+  const g = setup(rows, { props: { ADB_SHARED_SHEET_URL: URL, ADB_SEARCH_WINDOW_MAX_CALLS: "2", ADB_SEARCH_WINDOW_MAX_PEOPLE: "40" } });
+  assert.equal(page(g, "所属:^課0$", { offset: 0, limit: 10 }).ok, true);
+  assert.equal(page(g, "所属:^課1$", { offset: 0, limit: 10 }).ok, true, "2 回目（上限ちょうど）は返る");
+  assert.equal(page(g, "所属:^課2$", { offset: 0, limit: 10 }).code, "SEARCH_LIMIT", "新しい検索語は止める");
+  assert.equal(page(g, "所属:^課0$", { offset: 10, limit: 10 }).code, "SEARCH_LIMIT", "直前でない検索語のページ送りも止める");
+  const p2 = page(g, "所属:^課1$", { offset: 10, limit: 10 });
+  assert.equal(p2.ok, true, JSON.stringify(p2));
+  assert.equal(page(g, "所属:^課1$", { offset: 0, limit: 10, sort: { key: "name", dir: "desc" } }).ok, true, "並べ替えもできる");
+  assert.equal(quota(g).calls, 2, "ページ送り・並べ替えは数えない");
+  const rem = g.call("adbGetSearchRemaining");
+  assert.equal(rem.searches, 0);
+  assert.equal(rem.people, 40 - seenCount(g), "人数の残りはページ送りに使える分");
+  // 人数の上限を超えるページは返さない
+  const over = page(g, "所属:^課1$", { offset: 0, limit: 50 });
+  assert.equal(over.code, "SEARCH_LIMIT_EXCEEDED");
+  // 人数の上限ちょうどに達したら、ページ送りも止める
+  const room = 40 - seenCount(g);
+  assert.equal(page(g, "所属:^課1$", { offset: 50 - room, limit: room }).ok, true, "ちょうどまでは返す");
+  assert.equal(page(g, "所属:^課1$", { offset: 0, limit: 10 }).code, "SEARCH_LIMIT", "人数の上限に達したら同じ検索語でも止める");
+  assert.equal(g.call("adbGetSearchRemaining").people, 0);
+});
+
+test("回数で止めた記録（lockedReason の無い以前の記録も）は、直前の検索語のページ送りを止めない。人数で止めた記録は止める", () => {
+  const rows = Array.from({ length: 100 }, (_, i) => person(i));
+  const g = setup(rows);
+  assert.equal(page(g, "総務課", { offset: 0, limit: 10 }).ok, true);
+  const q = quota(g);
+  const end = Date.now() + 3600 * 1000;
+  g.env.userProps.set(QUOTA, JSON.stringify({ windowEnd: end, calls: 300, lockedUntil: end, carried: 0, lastQuery: q.lastQuery }));
+  assert.equal(page(g, "総務課", { offset: 10, limit: 10 }).ok, true, "以前の記録: 人数は上限未満なので回数で止めたもの");
+  assert.equal(page(g, "総務", { offset: 0, limit: 10 }).code, "SEARCH_LIMIT");
+  g.env.userProps.set(QUOTA, JSON.stringify({ ...quota(g), lockedUntil: end, lockedReason: "people" }));
+  assert.equal(page(g, "総務課", { offset: 20, limit: 10 }).code, "SEARCH_LIMIT", "人数で止めた記録");
 });
