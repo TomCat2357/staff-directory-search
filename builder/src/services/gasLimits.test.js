@@ -5,7 +5,7 @@ import { loadGas, loadSheet, makeFakeSpreadsheet } from "./gasHarness.js";
 import { DEFAULT_LIMITS } from "../core/limits.js";
 
 const URL = "https://docs.google.com/spreadsheets/d/abc123/edit";
-const QUOTA = "addressDB.searchQuota.v1";
+const QUOTA = "addressDB.searchQuota.v2";
 const writer = loadSheet({});
 const person = (i, extra = {}) => ({
   family: `氏${i}`, given: `名${i}`, name: `氏${i}　名${i}`, email: `s${i}@city.example.jp`, email2: "", department: "総務課", title: "", phone: `011-${i}`,
@@ -20,7 +20,7 @@ const setup = (rows, props = {}) => {
 };
 const limitsOf = (props) => loadGas({}).call("AdbLimitsFromProps_", props);
 const DEF = {
-  maxRows: 50, windowMaxPeople: 500, windowMaxCalls: 300, dayMaxPeople: 500, monthMaxPeople: 2000,
+  maxRows: 50, windowMaxPeople: 500, windowMaxCalls: 300, dayMaxPeople: 500, weekMaxPeople: 2000, monthMaxPeople: 2000,
   pageSizeOptions: [10, 15, 20, 50], defaultPageSize: 50, searchDelayMaxMs: 5000, searchDelayDefaultMs: 800,
 };
 
@@ -35,20 +35,20 @@ test("既定値は今の値のまま（プロパティ未設定・null）。画�
 test("スクリプトプロパティで上書きできる（全角数字・空白・区切りの揺れは可）", () => {
   assert.deepEqual(limitsOf({
     ADB_SEARCH_MAX_ROWS: "100", ADB_SEARCH_WINDOW_MAX_PEOPLE: " 800 ", ADB_SEARCH_WINDOW_MAX_CALLS: "１０００",
-    ADB_SEARCH_DAY_MAX_PEOPLE: "700", ADB_SEARCH_MONTH_MAX_PEOPLE: "5000",
+    ADB_SEARCH_DAY_MAX_PEOPLE: "700", ADB_SEARCH_WEEK_MAX_PEOPLE: "3000", ADB_SEARCH_MONTH_MAX_PEOPLE: "5000",
     ADB_PAGE_SIZE_OPTIONS: "100, 25 50、25", ADB_DEFAULT_PAGE_SIZE: "25",
     ADB_SEARCH_DELAY_MAX_MS: "10000", ADB_SEARCH_DELAY_DEFAULT_MS: "1500",
   }), {
-    maxRows: 100, windowMaxPeople: 800, windowMaxCalls: 1000, dayMaxPeople: 700, monthMaxPeople: 5000,
+    maxRows: 100, windowMaxPeople: 800, windowMaxCalls: 1000, dayMaxPeople: 700, weekMaxPeople: 3000, monthMaxPeople: 5000,
     pageSizeOptions: [25, 50, 100], defaultPageSize: 25, searchDelayMaxMs: 10000, searchDelayDefaultMs: 1500,
   });
 });
 
 test("不正な値（空・整数でない・範囲外）はその項目だけ既定値", () => {
-  for (const bad of ["", " ", "abc", "1.5", "-1", "0", "1e3", "999999999999"]) {
+  for (const bad of ["", " ", "abc", "1.5", "-1", "0", "1e3", "999999999999", "infinity", "in f"]) {
     assert.deepEqual(limitsOf({
       ADB_SEARCH_MAX_ROWS: bad, ADB_SEARCH_WINDOW_MAX_PEOPLE: bad, ADB_SEARCH_WINDOW_MAX_CALLS: bad,
-      ADB_SEARCH_DAY_MAX_PEOPLE: bad, ADB_SEARCH_MONTH_MAX_PEOPLE: bad, ADB_PAGE_SIZE_OPTIONS: bad, ADB_DEFAULT_PAGE_SIZE: bad,
+      ADB_SEARCH_DAY_MAX_PEOPLE: bad, ADB_SEARCH_WEEK_MAX_PEOPLE: bad, ADB_SEARCH_MONTH_MAX_PEOPLE: bad, ADB_PAGE_SIZE_OPTIONS: bad, ADB_DEFAULT_PAGE_SIZE: bad,
     }), DEF, bad);
   }
   // 1 回の人数・窓の人数には上限が無い（選択肢も 1 回の人数まで選べる）
@@ -112,10 +112,50 @@ test("検索のスクリプトプロパティの読み出しは 1 回（シー�
   assert.equal(g.env.reads.script - before, 1);
 });
 
-test("doGet は画面の分だけ（1 回の人数・選択肢・遅延）を __ADB_LIMITS__ として渡す。窓・日・月の上限は渡さない", () => {
+test("窓の人数・回数、日・週・月の人数は inf（大文字・小文字・全角・前後の空白を問わない）で無制限。1 回の人数は inf を受け付けない", () => {
+  for (const inf of ["inf", "INF", "Inf", " iNf ", "ｉｎｆ", "ＩＮＦ"]) {
+    const l = loadGas({}).context.AdbLimitsFromProps_({ ADB_SEARCH_WINDOW_MAX_PEOPLE: inf, ADB_SEARCH_WINDOW_MAX_CALLS: inf }); // Infinity は JSON にできないので直接見る
+    assert.deepEqual([l.windowMaxPeople, l.windowMaxCalls], [Infinity, Infinity], inf);
+  }
+  const p = loadGas({}).context.AdbLimitsFromProps_({ ADB_SEARCH_MAX_ROWS: "inf", ADB_SEARCH_DAY_MAX_PEOPLE: "Inf", ADB_SEARCH_WEEK_MAX_PEOPLE: "ＩＮＦ", ADB_SEARCH_MONTH_MAX_PEOPLE: " inf " });
+  assert.deepEqual([p.maxRows, p.dayMaxPeople, p.weekMaxPeople, p.monthMaxPeople], [50, Infinity, Infinity, Infinity]);
+});
+
+test("検索は inf の窓の上限で止まらない（人数・回数）。残りは \"inf\"、人数は日・週・月の残りで決まる", () => {
+  const rows = Array.from({ length: 1500 }, (_, i) => person(i, { department: `課${Math.floor(i / 50)}` }));
+  const g = setup(rows, { ADB_SEARCH_WINDOW_MAX_PEOPLE: "inf", ADB_SEARCH_WINDOW_MAX_CALLS: "INF", ADB_SEARCH_DAY_MAX_PEOPLE: "100000", ADB_SEARCH_WEEK_MAX_PEOPLE: "100000", ADB_SEARCH_MONTH_MAX_PEOPLE: "100000" });
+  for (let d = 0; d < 30; d++) assert.equal(g.call("adbSearchStaff", { query: `所属:^課${d}$` }).ok, true, `課${d}`);
+  for (let i = 0; i < 400; i++) assert.equal(g.call("adbSearchStaff", { query: "所属:^課0$" }).ok, true);
+  const q = JSON.parse(g.env.userProps.get(QUOTA));
+  assert.deepEqual([q.calls, q.lockedUntil], [430, 0]);
+  const rem = g.call("adbGetSearchRemaining");
+  assert.deepEqual(rem, { ok: true, people: 98500, searches: "inf", windowPeople: "inf", dayPeople: 98500, weekPeople: 98500, monthPeople: 98500 });
+  // 窓の人数だけ inf: 1 日の上限（既定 500 人）で止まる
+  const g2 = setup(rows, { ADB_SEARCH_WINDOW_MAX_PEOPLE: "inf" });
+  for (let d = 0; d < 10; d++) assert.equal(g2.call("adbSearchStaff", { query: `所属:^課${d}$` }).ok, true);
+  assert.equal(g2.call("adbSearchStaff", { query: "所属:^課10$" }).code, "SEARCH_LIMIT");
+  assert.deepEqual([g2.call("adbGetSearchRemaining").windowPeople, g2.call("adbGetSearchRemaining").searches], ["inf", 290]);
+});
+
+test("日・週・月も inf にすれば、その項目では止まらない。すべて inf なら残りはすべて \"inf\"", () => {
+  const rows = Array.from({ length: 1500 }, (_, i) => person(i, { department: `課${Math.floor(i / 50)}` }));
+  const all = { ADB_SEARCH_WINDOW_MAX_PEOPLE: "inf", ADB_SEARCH_WINDOW_MAX_CALLS: "inf", ADB_SEARCH_DAY_MAX_PEOPLE: "inf", ADB_SEARCH_WEEK_MAX_PEOPLE: "inf", ADB_SEARCH_MONTH_MAX_PEOPLE: "inf" };
+  const g = setup(rows, all);
+  for (let d = 0; d < 30; d++) assert.equal(g.call("adbSearchStaff", { query: `所属:^課${d}$` }).ok, true, `課${d}`);
+  assert.deepEqual(g.call("adbGetSearchRemaining"), { ok: true, people: "inf", searches: "inf", windowPeople: "inf", dayPeople: "inf", weekPeople: "inf", monthPeople: "inf" });
+  // 日だけ有限: 日の上限で止まり、週・月は inf のまま
+  const g2 = setup(rows, { ...all, ADB_SEARCH_DAY_MAX_PEOPLE: "100" });
+  assert.equal(g2.call("adbSearchStaff", { query: "所属:^課0$" }).ok, true);
+  assert.equal(g2.call("adbSearchStaff", { query: "所属:^課1$" }).ok, true);
+  assert.equal(g2.call("adbSearchStaff", { query: "所属:^課2$" }).code, "SEARCH_LIMIT");
+  const rem = g2.call("adbGetSearchRemaining");
+  assert.deepEqual([rem.people, rem.dayPeople, rem.weekPeople, rem.monthPeople], [0, 0, "inf", "inf"]);
+});
+
+test("doGet は画面の分だけ（1 回の人数・選択肢・遅延）を __ADB_LIMITS__ として渡す。窓・日・週・月の上限は渡さない", () => {
   const ss = makeFakeSpreadsheet();
   ss.addSheet("職員情報", [["取得日時", "2026-04-01 09:00:00", "更新日時", "2026-04-01T00:00:00.000Z", "自動更新", "none", ""], ["氏名"], ["田中"]]);
-  const g = loadGas({ props: { ADB_SHARED_SHEET_URL: URL, ADB_PAGE_SIZE_OPTIONS: "10,30", ADB_DEFAULT_PAGE_SIZE: "30", ADB_SEARCH_DAY_MAX_PEOPLE: "100" }, ss });
+  const g = loadGas({ props: { ADB_SHARED_SHEET_URL: URL, ADB_PAGE_SIZE_OPTIONS: "10,30", ADB_DEFAULT_PAGE_SIZE: "30", ADB_SEARCH_DAY_MAX_PEOPLE: "100", ADB_SEARCH_WEEK_MAX_PEOPLE: "100", ADB_SEARCH_WINDOW_MAX_PEOPLE: "inf" }, ss });
   g.context.doGet({});
   assert.deepEqual(g.env.reads.script, 1);
   const h = g.env.html.find((x) => x.includes("window.__ADB_LIMITS__="));

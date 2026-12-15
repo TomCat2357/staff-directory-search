@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { useStaffData } from "../../app/state/StaffDataProvider.jsx";
 import { getLimits } from "../../core/limits.js";
-import { fetchSharedSheetStatus } from "../../services/gasClient.js";
+import { fetchSharedSheetStatus, resetSearchQuota } from "../../services/gasClient.js";
 import { MIN_SEARCH_DELAY_MS, parseSearchDelay } from "../../core/searchDelay.js";
 import { SEARCH_MODE_AUTO, SEARCH_MODE_BUTTON } from "../../core/searchMode.js";
 import { describeUpdateSchedule } from "../../core/scheduleLabel.js";
@@ -29,6 +29,23 @@ export default function SettingsPage() {
   // デザイン（テーマ）。この端末の localStorage に覚える。
   const [theme, setTheme] = useState(readStoredTheme);
   const handleSelectTheme = (id) => setTheme(applyTheme(id));
+
+  // 検索の上限のリセット（管理者から伝えられた時限付きのキーを入れる）。phase: idle | sending | done | failed
+  const [resetKey, setResetKey] = useState("");
+  const [resetState, setResetState] = useState({ phase: "idle", message: "" });
+  const resetSending = resetState.phase === "sending";
+  const handleReset = async (e) => {
+    e.preventDefault();
+    if (resetSending || !resetKey.trim()) return;
+    setResetState({ phase: "sending", message: "" });
+    try {
+      await resetSearchQuota(resetKey);
+      setResetKey("");
+      setResetState({ phase: "done", message: "検索の上限をリセットしました。これまでの検索の人数と回数は 0 に戻りました。" });
+    } catch (err) {
+      setResetState({ phase: "failed", message: err?.message || "リセットできませんでした" });
+    }
+  };
 
   const scheduleView = describeUpdateSchedule(sheetStatus.phase, sheetStatus.info);
   const parsedDelayDraft = delayDraft === null ? searchDelayMs : parseSearchDelay(delayDraft);
@@ -160,6 +177,42 @@ export default function SettingsPage() {
         </div>
         <p className="adb-muted" style={{ marginTop: 8 }}>
           画面の配色を選びます（この端末に覚えます）。「標準」は従来の見た目です。
+        </p>
+      </section>
+
+      <section style={{ marginBottom: 24 }}>
+        <div style={{ fontWeight: 600, marginBottom: 8 }}>検索の上限のリセット</div>
+        <form className="adb-row" onSubmit={handleReset}>
+          <input
+            type="text"
+            className="adb-input"
+            style={{ width: 240 }}
+            aria-label="リセットキー"
+            placeholder="リセットキー"
+            autoComplete="off"
+            spellCheck={false}
+            maxLength={200}
+            value={resetKey}
+            disabled={resetSending}
+            onChange={(e) => {
+              setResetKey(e.target.value);
+              if (resetState.phase !== "sending") setResetState({ phase: "idle", message: "" });
+            }}
+          />
+          <button type="submit" className="adb-btn" disabled={resetSending || !resetKey.trim()}>
+            {resetSending ? "リセット中…" : "リセット"}
+          </button>
+        </form>
+        {resetState.message && (
+          <p
+            role={resetState.phase === "failed" ? "alert" : "status"}
+            style={{ marginTop: 8, color: resetState.phase === "failed" ? "var(--adb-danger)" : undefined }}
+          >
+            {resetState.message}
+          </p>
+        )}
+        <p className="adb-muted" style={{ marginTop: 8 }}>
+          検索の上限に達して検索できなくなったとき、管理者から伝えられたリセットキーを入れると、これまでの検索の人数と回数がすべて 0 に戻ります。キーには期限があり、同じキーは 1 回だけ使えます。
         </p>
       </section>
 
