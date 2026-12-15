@@ -1,6 +1,6 @@
 /**
  * searchReset.gs
- * 公開 RPC adbResetSearchQuota（コンソール用）: 時限付きのリセットキーで、自分の検索の上限の記録（窓・日・週・月の人数と回数）を 0 に戻す。
+ * 公開 RPC adbResetSearchQuota（設定画面の「検索の上限のリセット」から呼ぶ）: 時限付きのリセットキーで、自分の検索の上限の記録（窓・日・週・月の人数と回数）を 0 に戻す。
  *
  * 管理者がウェブアプリのスクリプトプロパティに次の 2 つを設定する（どちらかが無い・不正ならリセットはできない）。
  *   ADB_SEARCH_RESET_KEY          キー（前後の空白を除いて 8 文字以上）
@@ -36,7 +36,7 @@ function AdbSearchResetKeyId_(key, expires) {
 }
 
 /**
- * 公開API（ブラウザの開発者ツールのコンソールから呼ぶ用。画面からは呼ばない）: リセットキーで自分の検索の上限の記録を 0 に戻す。
+ * 公開API（設定画面の「検索の上限のリセット」から呼ぶ。コンソールからも呼べる）: リセットキーで自分の検索の上限の記録を 0 に戻す。
  * @param {string} key 管理者から伝えられたキー
  * @return {Object} { ok: true } か { ok: false, code: "RESET_KEY_INVALID" | "RESET_KEY_USED" | ... , error }
  */
