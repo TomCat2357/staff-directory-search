@@ -57,7 +57,7 @@ export default function SearchBar({ query, onCommit, delayMs, mode }) {
         <ul className="adb-help-list">
           <li>スペースで区切ると絞り込みます（例: <code>総務課 田中</code>）。</li>
           <li>「;」（セミコロン）で区切ると、複数の人を一度に探せます（例: <code>田中;佐藤</code>）。コピーしたメールアドレスを貼り付けても探せます。</li>
-          <li>ページを送って見られるのは先頭の {maxRows} 件までです。多いときは条件を足して絞り込んでください。表示したページの人だけを検索の上限に数えます。</li>
+          <li>一度に表示できるのは {maxRows} 件までです。多いときは条件を足して絞り込んでください。</li>
         </ul>
         <details className="adb-help-advanced">
         <summary style={{ cursor: "pointer" }}>詳しい書き方（担当者向け）</summary>
