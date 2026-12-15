@@ -282,31 +282,6 @@ function AdbConvertUserToStaffRow_(adminUser) {
   };
 }
 
-// 名簿に載せる人の絞り込み（主メールアドレスに対する正規表現。大文字小文字は区別しない）。
-// スクリプトプロパティ ADB_ROSTER_EMAIL_FILTER で上書きできる。未設定・空・不正な正規表現は既定。
-// "*"（全角の ＊ も可）にすると絞り込まない（主メールアドレスのある全員）。ウェブアプリ側（gas/searchEngine.gs）にも同じ設定がある。
-var ADB_ROSTER_EMAIL_FILTER_DEFAULT = "^[st]";
-var ADB_PROP_ROSTER_EMAIL_FILTER = "ADB_ROSTER_EMAIL_FILTER";
-var ADB_ROSTER_EMAIL_FILTER_ALL = "*";
-
-/** プロパティの値から、使う絞り込み（正規表現の文字列。"*" = 絞り込まない）を決める。 */
-function AdbRosterEmailFilterResolve_(raw) {
-  var s = raw === null || raw === undefined ? "" : String(raw).trim();
-  if (!s) return ADB_ROSTER_EMAIL_FILTER_DEFAULT;
-  if (s === "*" || s === "＊") return ADB_ROSTER_EMAIL_FILTER_ALL;
-  try { new RegExp(s, "i"); } catch (e) { return ADB_ROSTER_EMAIL_FILTER_DEFAULT; }
-  return s;
-}
-
-/** 絞り込みの判定関数。主メールアドレスが空の人は載せない。 */
-function AdbRosterEmailMatcher_(filter) {
-  var re = filter === ADB_ROSTER_EMAIL_FILTER_ALL ? null : new RegExp(filter, "i");
-  return function(email) {
-    var e = String(email === null || email === undefined ? "" : email).trim();
-    return e !== "" && (!re || re.test(e));
-  };
-}
-
 /**
  * 組織情報の配列から、優先度（メイン所属など）を考慮して「部署名」を取得します。
  * @param {Array} organizations 組織情報の配列。
@@ -719,8 +694,7 @@ function AdbPublishBegin_(ss, opts) {
   tmp.setFrozenRows(2);
   return {
     runId: Utilities.getUuid(), startedAt: new Date().getTime(), pageToken: "", nextRow: 3, count: 0, steps: 0,
-    trigger: opts.trigger, by: opts.by, fetchedDate: fetchedDate, sheetName: name,
-    emailFilter: AdbRosterEmailFilterResolve_(AdbScriptProp_(ADB_PROP_ROSTER_EMAIL_FILTER)) // 途中で設定が変わっても 1 回の書き出しの中では同じ絞り込み
+    trigger: opts.trigger, by: opts.by, fetchedDate: fetchedDate, sheetName: name
   };
 }
 
@@ -801,13 +775,9 @@ function AdbPublishStepLocked_(opts) {
     var colCount = ADB_STAFF_SHEET_COLUMNS.length;
     var started = new Date().getTime();
     var done = false;
-    var isStaff = AdbRosterEmailMatcher_(typeof state.emailFilter === "string" ? AdbRosterEmailFilterResolve_(state.emailFilter) : AdbRosterEmailFilterResolve_(AdbScriptProp_(ADB_PROP_ROSTER_EMAIL_FILTER)));
     while (true) {
       var page = AdbFetchStaffPage_(state.pageToken);
-      var rows = [];
-      for (var i = 0; i < page.rows.length; i++) {
-        if (isStaff(page.rows[i].email)) rows.push(page.rows[i]);
-      }
+      var rows = page.rows; // メールアドレスで絞り込まず、ディレクトリの全員を書き出す
       if (rows.length) {
         var need = state.nextRow + rows.length - 1;
         if (tmp.getMaxRows() < need) tmp.insertRowsAfter(tmp.getMaxRows(), need - tmp.getMaxRows());

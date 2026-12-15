@@ -7,9 +7,9 @@
  * シャッフル後の位置（0 始まり）がその人の「ランダム番号」で、キャッシュが有効な間は振り直さない（構築時だけ振る）。
  * 検索結果は番号の小さい順に出すので、同じ検索なら同じ人が出る。検索の間はロックを持たない。
  *
- * キー: メタ adb.rosterMeta.v2|<tab>|<url>（設定ごと）= { gen, chunks, count, updatedAt, expireAt, emailFilter }
- *       チャンク adb.roster.v2|<gen>|<i> = 行の配列の JSON（1 チャンク 30,000 文字以下）
- *   v2: 行に正規化済みの列（9 番目）を持つ形。メタの emailFilter（絞り込み）が今の設定と違えばキャッシュは使わず作り直す。
+ * キー: メタ adb.rosterMeta.v3|<tab>|<url>（設定ごと）= { gen, chunks, count, updatedAt, expireAt }
+ *       チャンク adb.roster.v3|<gen>|<i> = 行の配列の JSON（1 チャンク 30,000 文字以下）
+ *   行は正規化済みの列（9 番目）を持つ。v3: メールアドレスでの絞り込みをやめた形（v2 は絞り込んだ名簿なので使わない）。
  */
 
 var ADB_ROSTER_CACHE_SEC = 21600; // CacheService の上限（6 時間）
@@ -19,8 +19,8 @@ var ADB_ROSTER_META_SEC = ADB_ROSTER_CACHE_SEC - 60;
 var ADB_ROSTER_CHUNK_MAX_CHARS = 30000;
 var ADB_ROSTER_PUT_BATCH = 5; // putAll 1 回あたりのチャンク数
 var ADB_ROSTER_LOCK_WAIT_MS = 30000;
-var ADB_ROSTER_META_PREFIX = "adb.rosterMeta.v2|";
-var ADB_ROSTER_CHUNK_PREFIX = "adb.roster.v2|";
+var ADB_ROSTER_META_PREFIX = "adb.rosterMeta.v3|";
+var ADB_ROSTER_CHUNK_PREFIX = "adb.roster.v3|";
 var ADB_ROSTER_ACCESS_KEY = "adb.rosterAccess.v1"; // UserCache: この利用者が名簿シートを開ける（確認済みの）gen
 
 function AdbRosterMetaKey_(cfg) {
@@ -40,7 +40,6 @@ function AdbRosterLoadCached_(cfg) {
     meta = raw ? JSON.parse(raw) : null;
   } catch (e) { return null; }
   if (!meta || typeof meta.gen !== "string" || !(meta.chunks >= 1) || typeof meta.expireAt !== "number") return null;
-  if (meta.emailFilter !== cfg.emailFilter) return null; // 絞り込みの設定が変わった（6 時間待たずに反映する）
   var keys = [];
   for (var i = 0; i < meta.chunks; i++) keys.push(AdbRosterChunkKey_(meta.gen, i));
   var rows = [];
@@ -76,14 +75,14 @@ function AdbRosterSplitChunks_(rows) {
 /** 指定スプレッドシートを読み、前処理・シャッフルして保存する。ScriptLock を持っている間に呼ぶ。 */
 function AdbRosterBuild_(cfg) {
   var read = AdbReadAllSheetRows_(cfg);
-  var rows = AdbPrepareRosterRows_(read.rows, cfg.emailFilter);
+  var rows = AdbPrepareRosterRows_(read.rows);
   if (rows.length === 0) throw AdbSheetEmptyError_();
   for (var i = rows.length - 1; i > 0; i--) { // Fisher-Yates。以後の位置がランダム番号
     var j = Math.floor(Math.random() * (i + 1));
     var t = rows[i]; rows[i] = rows[j]; rows[j] = t;
   }
   var gen = Utilities.getUuid();
-  var meta = { gen: gen, chunks: 0, count: rows.length, updatedAt: read.meta.updatedAt, expireAt: Date.now() + ADB_ROSTER_META_SEC * 1000, emailFilter: cfg.emailFilter };
+  var meta = { gen: gen, chunks: 0, count: rows.length, updatedAt: read.meta.updatedAt, expireAt: Date.now() + ADB_ROSTER_META_SEC * 1000 };
   var chunks = AdbRosterSplitChunks_(rows);
   meta.chunks = chunks.length;
   try {

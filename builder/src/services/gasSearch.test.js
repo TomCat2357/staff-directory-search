@@ -47,8 +47,8 @@ const period = (g) => JSON.parse(g.env.userProps.get(PERIOD));
 // サーバーの時刻を ms（ミリ秒）に合わせる（日・月の区切りを試すため。最初の検索の前に呼ぶ）
 const at = (g, ms) => { g.env.timeShift = ms - Date.now(); };
 const jst = (y, m, d, h = 0, min = 0) => Date.UTC(y, m - 1, d, h, min) - 9 * 3600 * 1000;
-const metaOf = (g) => JSON.parse(g.env.cache.get([...g.env.cache.keys()].find((k) => k.startsWith("adb.rosterMeta.v2|"))));
-const chunkKeys = (g) => [...g.env.cache.keys()].filter((k) => k.startsWith("adb.roster.v2|"));
+const metaOf = (g) => JSON.parse(g.env.cache.get([...g.env.cache.keys()].find((k) => k.startsWith("adb.rosterMeta.v3|"))));
+const chunkKeys = (g) => [...g.env.cache.keys()].filter((k) => k.startsWith("adb.roster.v3|"));
 const sorted = (a) => [...a].sort();
 
 // 以前の検索エンジンのテストと同じ名簿（メール 2 は emails の 2 件目から決まる）
@@ -159,10 +159,11 @@ test("空の検索（検索語なし・値の無い括弧や or や ;）は検�
   assert.equal(search(g, "").ok, true, "ユーザーロックは要らない");
 });
 
-test("前処理: s/t 始まり以外の人を除き、半角カナを全角にし、氏・名は無ければ氏名から補い、mail2 は emails から決める。emails は覚えない", () => {
+test("前処理: メールアドレスで絞り込まず全員を載せ、半角カナを全角にし、氏・名は無ければ氏名から補い、mail2 は emails から決める。emails は覚えない", () => {
   const rows = [
     person(1, { name: "ﾀﾅｶ ｼﾞﾛｳ", family: "", given: "", emails: ["s1@city.example.jp", "jiro.tanaka@city.example.jp"] }),
-    { ...person(2), email: "x2@city.example.jp", name: "除外 花子" },
+    { ...person(2), email: "x2@city.example.jp", name: "外部 花子" },
+    { ...person(5), email: "", emails: [], name: "メール無し 五郎" },
     { ...person(3), email: " T3@city.example.jp", name: "佐藤 三郎" },
     person(4, { name: "山田", family: "ﾔﾏﾀﾞ", given: "" }),
   ];
@@ -170,15 +171,15 @@ test("前処理: s/t 始まり以外の人を除き、半角カナを全角に�
   const r = search(g, "s1@ or t3@ or 山田 or やまだ");
   assert.equal(r.ok, true);
   assert.equal(r.total, 3);
+  assert.deepEqual(emails(g, "外部"), ["x2@city.example.jp"], "どんなアドレスの人も載る（絞り込まない）");
+  assert.deepEqual(search(g, "メール無し").total, 1, "主メールが無い人も載る");
   const byEmail = Object.fromEntries(r.rows.map((x) => [x.email.trim(), x]));
   assert.equal(byEmail["s1@city.example.jp"].name, "タナカ ジロウ");
   assert.equal(byEmail["s1@city.example.jp"].email2, "jiro.tanaka@city.example.jp");
   assert.equal(byEmail["s4@city.example.jp"].name, "山田");
   assert.deepEqual(emails(g, "氏:タナカ 名:ジロウ"), ["s1@city.example.jp"], "氏名を最初の空白で分ける。カナの種類は区別しない");
   assert.deepEqual(emails(g, "氏:やまだ"), ["s4@city.example.jp"], "半角カナの氏");
-  assert.equal(search(g, "x2@").total, 0, "主メールが s/t で始まらない人は出ない");
   const stored = chunkKeys(g).map((k) => g.env.cache.get(k)).join("");
-  assert.ok(!stored.includes("除外"));
   assert.ok(!stored.includes("emails"));
   for (const row of JSON.parse(g.env.cache.get(chunkKeys(g)[0]))) {
     assert.ok(row.length === 8 || row.length === 9, "8 列（＋正規化して変わる列があれば 9 番目に正規化済みの列）");
@@ -259,7 +260,7 @@ test("チャンクが 1 つ欠けたら（追い出し）作り直す。新し�
   assert.notEqual(metaOf(g).gen, gen1);
   assert.equal(g.env.locks.script, 2);
   // メットが追い出された場合も同じ
-  g.env.cache.delete([...g.env.cache.keys()].find((k) => k.startsWith("adb.rosterMeta.v2|")));
+  g.env.cache.delete([...g.env.cache.keys()].find((k) => k.startsWith("adb.rosterMeta.v3|")));
   assert.equal(search(g, "s1@city").ok, true);
   assert.equal(g.env.locks.script, 3);
 });
@@ -435,7 +436,7 @@ test("窓の途中で名簿が作り直されても（gen が変わる・番号�
 
 test("人の印はメールアドレス（大文字・小文字を問わない）のハッシュで、アドレスそのものは保存しない。名簿の重複行も 1 人", () => {
   const rows = [person(1), { ...person(2), email: "S1@City.Example.jp", name: "別名　太郎" }, person(3)];
-  const g = setup(rows, { props: { ADB_SHARED_SHEET_URL: URL, ADB_ROSTER_EMAIL_FILTER: "*" } });
+  const g = setup(rows);
   const r = search(g, "氏名:氏1 or 氏名:別名 or 氏名:氏3");
   assert.equal(r.rows.length, 3);
   assert.equal(seenCount(g), 2, "同じアドレスの 2 行は 1 人");
@@ -681,9 +682,9 @@ test("ScriptCache に利用者由来のキーを書かない（名簿のメタ�
   const g = setup(Array.from({ length: 500 }, (_, i) => person(i)));
   search(g, "総務");
   search(g, "氏名:ユニーク検索語");
-  for (const k of g.env.cache.keys()) assert.ok(/^adb\.(rosterMeta\.v2\||roster\.v2\||sheetMeta\.v1\|)/.test(k), k);
+  for (const k of g.env.cache.keys()) assert.ok(/^adb\.(rosterMeta\.v3\||roster\.v3\||sheetMeta\.v1\|)/.test(k), k);
   assert.ok(![...g.env.cache.keys()].some((k) => k.includes("ユニーク") || k.includes("user@")));
-  const metaKey = [...g.env.cache.keys()].find((k) => k.startsWith("adb.rosterMeta.v2|"));
+  const metaKey = [...g.env.cache.keys()].find((k) => k.startsWith("adb.rosterMeta.v3|"));
   const chunkExp = Math.min(...chunkKeys(g).map((k) => g.env.cacheExp.get(k)));
   assert.ok(g.env.cacheExp.get(metaKey) < chunkExp, "メタが先に切れる");
   assert.ok(chunkExp - g.env.cacheExp.get(metaKey) >= 59000);
@@ -691,18 +692,17 @@ test("ScriptCache に利用者由来のキーを書かない（名簿のメタ�
   assert.ok(g.env.userCacheExp.get("adb.rosterAccess.v1") <= metaOf(g).expireAt + 1000);
 });
 
-test("シートの問題: URL 未設定・空・s/t の人がいない・形式違い。エラーには rows も total も無い", () => {
+test("シートの問題: URL 未設定・空・形式違い。エラーには rows も total も無い", () => {
   const cases = [
     [loadGas({ props: {} }), "SHEET_NOT_CONFIGURED"],
     [(() => { const g = loadGas({ props: { ADB_SHARED_SHEET_URL: URL } }); g.env.ss.addSheet("職員情報"); return g; })(), "SHEET_EMPTY"],
     [setup([]), "SHEET_EMPTY"],
-    [setup([person(1, { email: "x1@city.example.jp" })]), "SHEET_EMPTY"],
     [(() => { const g = loadGas({ props: { ADB_SHARED_SHEET_URL: URL } }); g.env.ss.addSheet("職員情報", [["日付", "x"], ["氏名"], ["a"]]); return g; })(), "SHEET_FORMAT"],
   ];
   for (const [g, code] of cases) {
     const r = search(g, "総務");
     assert.deepEqual([r.ok, r.code, r.rows, r.total], [false, code, undefined, undefined], code);
-    assert.equal(g.env.cache.has("adb.rosterMeta.v2|"), false);
+    assert.equal(g.env.cache.has("adb.rosterMeta.v3|"), false);
     assert.equal(g.env.lockHeld, false, "ロックを解放する");
   }
   const g = loadGas({ props: { ADB_SHARED_SHEET_URL: URL } });
@@ -766,31 +766,11 @@ test("窓 500 人を超える検索は結果を返さず（SEARCH_LIMIT_EXCEEDED
   assert.equal(search(g2, "所属:^課0$").code, "SEARCH_LIMIT", "達した後は止まる");
 });
 
-test("名簿の絞り込み ADB_ROSTER_EMAIL_FILTER: 既定は s/t 始まり。上書き・\"*\"（全角も）で絞り込まない・不正な値は既定。変えるとキャッシュを作り直す", () => {
-  const rows = [person(1), { ...person(2), email: "x2@city.example.jp" }, { ...person(3), email: "T3@city.example.jp" }, { ...person(4), email: "" }];
-  const all = "氏名:氏";
-  const g = setup(rows);
-  assert.equal(search(g, all).total, 2, "既定は s/t 始まり（大文字も）");
-  const gen1 = metaOf(g).gen;
-  g.env.props.set("ADB_ROSTER_EMAIL_FILTER", "*");
-  assert.equal(search(g, all).total, 3, "\"*\" は絞り込まない（主メールが空の人は除く）");
-  assert.notEqual(metaOf(g).gen, gen1, "設定が変わったら作り直す");
-  assert.equal(metaOf(g).emailFilter, "*");
-  g.env.props.set("ADB_ROSTER_EMAIL_FILTER", "＊");
-  const gen2 = metaOf(g).gen;
-  assert.equal(search(g, all).total, 3, "全角の ＊ も同じ");
-  assert.equal(metaOf(g).gen, gen2, "解決後の値が同じなら作り直さない");
-  g.env.props.set("ADB_ROSTER_EMAIL_FILTER", "^x");
-  assert.deepEqual(emails(g, all), ["x2@city.example.jp"]);
-  g.env.props.set("ADB_ROSTER_EMAIL_FILTER", "(壊れた");
-  assert.equal(search(g, all).total, 2, "不正な正規表現は既定");
-  assert.equal(metaOf(g).emailFilter, "^[st]");
-  const gen3 = metaOf(g).gen;
-  g.env.props.set("ADB_ROSTER_EMAIL_FILTER", "  ");
-  search(g, all);
-  assert.equal(metaOf(g).gen, gen3, "空は既定（不正値と同じ解決後の値なので作り直さない）");
-  g.env.props.set("ADB_ROSTER_EMAIL_FILTER", "^z");
-  assert.equal(search(g, all).code, "SHEET_EMPTY", "誰も残らなければ SHEET_EMPTY");
+test("名簿の絞り込みは無い: 以前の設定 ADB_ROSTER_EMAIL_FILTER が残っていても使わず、全員を載せる", () => {
+  const rows = [person(1), { ...person(2), email: "x2@city.example.jp" }, { ...person(3), email: "T3@city.example.jp" }];
+  const g = setup(rows, { props: { ADB_SHARED_SHEET_URL: URL, ADB_ROSTER_EMAIL_FILTER: "^s" } });
+  assert.equal(search(g, "氏名:氏").total, 3);
+  assert.equal(metaOf(g).emailFilter, undefined, "メタに絞り込みを持たない");
 });
 
 test("正規化済みの列を構築時に持つ: 構築直後とキャッシュから読んだ後で結果が同じ。null・数値のセルも検索できる", () => {
