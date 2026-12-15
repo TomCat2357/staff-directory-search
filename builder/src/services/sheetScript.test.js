@@ -464,9 +464,10 @@ test("ウェブアプリと共通の定数（名簿の列・1 行目のラベル
   ]) {
     assert.deepEqual(JSON.parse(JSON.stringify(w.set(v))), JSON.parse(JSON.stringify(g.set(v))), v);
   }
+  // メールアドレスでの絞り込みはウェブアプリだけにある（名簿管理の書き出しは全員を書く）
   for (const name of ["AdbRosterEmailFilterResolve_", "AdbRosterEmailMatcher_", "ADB_PROP_ROSTER_EMAIL_FILTER"]) {
-    assert.equal(typeof w.context[name], "undefined", `名簿管理: ${name} は無い（絞り込みは削除）`);
-    assert.equal(typeof g.context[name], "undefined", `ウェブアプリ: ${name} は無い`);
+    assert.equal(typeof w.context[name], "undefined", `名簿管理: ${name} は無い`);
+    assert.notEqual(typeof g.context[name], "undefined", `ウェブアプリ: ${name} はある`);
   }
 });
 
