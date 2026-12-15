@@ -39,13 +39,20 @@ export const MOCK_STAFF = [
 ];
 
 // shortcut: 開発用の単純な部分一致。本番の構文はサーバー（gas/searchEngine.gs）
-/** 開発環境用の検索。応答の形は adbSearchStaff と同じ。 */
-export async function mockSearchStaff(query) {
+/** 開発環境用の検索。応答の形は adbSearchStaff と同じ（先頭 maxRows 人の中を並べ替えて offset から limit 人）。 */
+export async function mockSearchStaff(query, { offset = 0, limit, sort = null } = {}) {
   await new Promise((resolve) => setTimeout(resolve, 300)); // 「検索中…」を目視確認できるようにする
   const words = String(query).toLowerCase().split(/\s+/).filter(Boolean);
   const hits = MOCK_STAFF.filter((row) => {
     const text = [row.name, row.email, row.email2, row.phone, row.department, row.title].join(" ").toLowerCase();
     return words.every((w) => text.includes(w));
   });
-  return { ok: true, total: hits.length, rows: hits.slice(0, getLimits().maxRows), updatedAt: "" };
+  const { maxRows } = getLimits();
+  const head = hits.slice(0, maxRows).map((row, num) => ({ row, num }));
+  if (sort && sort.key) {
+    const sign = sort.dir === "desc" ? -1 : 1;
+    head.sort((a, b) => sign * String(a.row[sort.key] ?? "").localeCompare(String(b.row[sort.key] ?? ""), "ja") || a.num - b.num);
+  }
+  const rows = head.slice(offset, offset + (limit ?? maxRows)).map((h) => h.row);
+  return { ok: true, total: hits.length, available: head.length, offset, rows, updatedAt: "", generation: "mock" };
 }
