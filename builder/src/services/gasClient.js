@@ -132,9 +132,7 @@ export const readNotice = () => {
 export const dismissNotice = (id) => fetchGasApi("adbDismissNotice", { id }, "お知らせの設定を保存できませんでした", { quiet: true });
 
 /**
- * 名簿をサーバーで検索する。page = { offset, limit, sort }（sort = { key, dir } か null）。
- * 応答は { ok, total, available, offset, rows, updatedAt, generation }
- * （見られるのは先頭 50 人（既定）まで = available。rows はその offset から limit 人だけで、サーバーは返した人だけを数える。
- *  上限・一時エラー等は code 付きの Error になる）。
+ * 名簿をサーバーで検索する。応答は { ok, total, rows, updatedAt }
+ * （rows = サーバーが選んだ最大 50 件。上限・一時エラー等は code 付きの Error になる）。
  */
-export const searchStaff = (query, page = {}) => fetchGasApi("adbSearchStaff", { query, ...page }, "検索できませんでした");
+export const searchStaff = (query) => fetchGasApi("adbSearchStaff", { query }, "検索できませんでした");
