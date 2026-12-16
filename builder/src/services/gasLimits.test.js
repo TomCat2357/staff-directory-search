@@ -12,7 +12,7 @@ const person = (i, extra = {}) => ({
   emails: [`s${i}@city.example.jp`], ...extra,
 });
 const setup = (rows, props = {}) => {
-  const g = loadGas({ props: { ADB_SHARED_SHEET_URL: URL, ...props }, active: "user@city.example.jp" });
+  const g = loadGas({ props: { ADB_SHARED_SHEET_URL: URL, ADB_ROSTER_EMAIL_FILTER: "^[st]", ...props }, active: "user@city.example.jp" });
   const grid = writer.call("AdbSheetHeaderRows_", "2026-04-01 09:00:00").concat(writer.call("AdbStaffRowsToGrid_", rows));
   grid[0][3] = "2026-04-01T00:00:10.000Z";
   g.env.ss.addSheet("職員情報", grid);
@@ -155,7 +155,7 @@ test("日・週・月も inf にすれば、その項目では止まらない。
 test("doGet は画面の分だけ（1 回の人数・選択肢・遅延）を __ADB_LIMITS__ として渡す。窓・日・週・月の上限は渡さない", () => {
   const ss = makeFakeSpreadsheet();
   ss.addSheet("職員情報", [["取得日時", "2026-04-01 09:00:00", "更新日時", "2026-04-01T00:00:00.000Z", "自動更新", "none", ""], ["氏名"], ["田中"]]);
-  const g = loadGas({ props: { ADB_SHARED_SHEET_URL: URL, ADB_PAGE_SIZE_OPTIONS: "10,30", ADB_DEFAULT_PAGE_SIZE: "30", ADB_SEARCH_DAY_MAX_PEOPLE: "100", ADB_SEARCH_WEEK_MAX_PEOPLE: "100", ADB_SEARCH_WINDOW_MAX_PEOPLE: "inf" }, ss });
+  const g = loadGas({ props: { ADB_SHARED_SHEET_URL: URL, ADB_ROSTER_EMAIL_FILTER: "^[st]", ADB_PAGE_SIZE_OPTIONS: "10,30", ADB_DEFAULT_PAGE_SIZE: "30", ADB_SEARCH_DAY_MAX_PEOPLE: "100", ADB_SEARCH_WEEK_MAX_PEOPLE: "100", ADB_SEARCH_WINDOW_MAX_PEOPLE: "inf" }, ss });
   g.context.doGet({});
   assert.deepEqual(g.env.reads.script, 1);
   const h = g.env.html.find((x) => x.includes("window.__ADB_LIMITS__="));

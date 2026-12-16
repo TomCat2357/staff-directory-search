@@ -23,8 +23,9 @@ const gridOf = (rows) => {
   grid[0][3] = UPDATED;
   return grid;
 };
+// 検索のテストの名簿は s/t 始まりのアドレスなので、絞り込みは "^[st]" にしておく（既定の絞り込みは専用のテストで確かめる）
 const setup = (rows, init = {}) => {
-  const g = loadGas({ props: { ADB_SHARED_SHEET_URL: URL }, active: "user@city.example.jp", ...init });
+  const g = loadGas({ active: "user@city.example.jp", ...init, props: { ADB_SHARED_SHEET_URL: URL, ADB_ROSTER_EMAIL_FILTER: "^[st]", ...init.props } });
   g.env.ss.addSheet("職員情報", gridOf(rows));
   return g;
 };
@@ -717,7 +718,7 @@ test("名簿の保存は 1 値 100KB・キー 250 文字の制限に収まる（
   const g = setup(Array.from({ length: 3000 }, (_, i) => person(i, { name: "名".repeat(80), department: "部".repeat(60) })));
   assert.equal(search(g, "総務").ok, true);
   const longUrl = URL + "?" + "x".repeat(400);
-  const g2 = loadGas({ props: { ADB_SHARED_SHEET_URL: longUrl, ADB_SHARED_SHEET_NAME: "職員情報" }, active: "u@city.example.jp" });
+  const g2 = loadGas({ props: { ADB_SHARED_SHEET_URL: longUrl, ADB_SHARED_SHEET_NAME: "職員情報", ADB_ROSTER_EMAIL_FILTER: "^[st]" }, active: "u@city.example.jp" });
   g2.env.ss.addSheet("職員情報", gridOf(OLD));
   assert.equal(search(g2, "総務").ok, true, "URL が長くてもキーは 240 文字に切る");
 });
@@ -766,25 +767,29 @@ test("窓 500 人を超える検索は結果を返さず（SEARCH_LIMIT_EXCEEDED
   assert.equal(search(g2, "所属:^課0$").code, "SEARCH_LIMIT", "達した後は止まる");
 });
 
-test("名簿の絞り込み ADB_ROSTER_EMAIL_FILTER: 既定は s/t 始まり。上書き・\"*\"（全角も）で絞り込まない・不正な値は既定。変えるとキャッシュを作り直す", () => {
-  const rows = [person(1), { ...person(2), email: "x2@city.example.jp" }, { ...person(3), email: "T3@city.example.jp" }, { ...person(4), email: "" }];
+test("名簿の絞り込み ADB_ROSTER_EMAIL_FILTER: 既定は stk 始まり。上書き・\"*\"（全角も）で絞り込まない・不正な値は既定。変えるとキャッシュを作り直す", () => {
+  const rows = [
+    { ...person(1), email: "stk1@city.example.jp" }, { ...person(2), email: "x2@city.example.jp" }, { ...person(3), email: "STK3@city.example.jp" },
+    { ...person(4), email: "" }, { ...person(5), email: "st5@city.example.jp" }, { ...person(6), email: "t6@city.example.jp" },
+  ];
   const all = "氏名:氏";
-  const g = setup(rows);
-  assert.equal(search(g, all).total, 2, "既定は s/t 始まり（大文字も）");
+  const g = setup(rows, { props: { ADB_ROSTER_EMAIL_FILTER: undefined } });
+  assert.deepEqual(emails(g, all), ["STK3@city.example.jp", "stk1@city.example.jp"], "既定は stk 始まり（大文字も）");
+  assert.equal(metaOf(g).emailFilter, "^stk");
   const gen1 = metaOf(g).gen;
   g.env.props.set("ADB_ROSTER_EMAIL_FILTER", "*");
-  assert.equal(search(g, all).total, 3, "\"*\" は絞り込まない（主メールが空の人は除く）");
+  assert.equal(search(g, all).total, 5, "\"*\" は絞り込まない（主メールが空の人は除く）");
   assert.notEqual(metaOf(g).gen, gen1, "設定が変わったら作り直す");
   assert.equal(metaOf(g).emailFilter, "*");
   g.env.props.set("ADB_ROSTER_EMAIL_FILTER", "＊");
   const gen2 = metaOf(g).gen;
-  assert.equal(search(g, all).total, 3, "全角の ＊ も同じ");
+  assert.equal(search(g, all).total, 5, "全角の ＊ も同じ");
   assert.equal(metaOf(g).gen, gen2, "解決後の値が同じなら作り直さない");
   g.env.props.set("ADB_ROSTER_EMAIL_FILTER", "^x");
   assert.deepEqual(emails(g, all), ["x2@city.example.jp"]);
   g.env.props.set("ADB_ROSTER_EMAIL_FILTER", "(壊れた");
   assert.equal(search(g, all).total, 2, "不正な正規表現は既定");
-  assert.equal(metaOf(g).emailFilter, "^[st]");
+  assert.equal(metaOf(g).emailFilter, "^stk");
   const gen3 = metaOf(g).gen;
   g.env.props.set("ADB_ROSTER_EMAIL_FILTER", "  ");
   search(g, all);
@@ -802,7 +807,7 @@ test("正規化済みの列を構築時に持つ: 構築直後とキャッシュ
   // null・数値のセル（シートを経由すると文字列になるので、前処理を直接呼んで確かめる）。JSON の往復（キャッシュ）でも同じ
   {
     const c = setup(OLD).context;
-    const built = c.AdbPrepareRosterRows_([{ name: "ｽｽﾞｷ", family: "", given: "", email: "s9@x.jp", emails: ["s9@x.jp"], phone: 1234, department: null, title: 0 }]);
+    const built = c.AdbPrepareRosterRows_([{ name: "ｽｽﾞｷ", family: "", given: "", email: "s9@x.jp", emails: ["s9@x.jp"], phone: 1234, department: null, title: 0 }], "^[st]");
     for (const row of [built[0], JSON.parse(JSON.stringify(built[0]))]) {
       const idx = Array.from(c.AdbRosterIndexed_(row));
       assert.deepEqual(idx, ["すずき", "すずき", "", "s9@x.jp", "", "1234", "", "0"]);
