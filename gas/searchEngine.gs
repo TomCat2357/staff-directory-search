@@ -359,7 +359,7 @@ function AdbPickRomajiEmail_(emails, primaryEmail) {
 // スクリプトプロパティ ADB_ROSTER_EMAIL_FILTER で上書きできる。未設定・空・不正な正規表現は既定。
 // "*"（全角の ＊ も可）にすると絞り込まない（主メールアドレスのある全員）。
 // 絞り込みはウェブアプリだけで行う（名簿管理のスクリプト sheet/Code.gs はディレクトリの全員をシートに書き出す）。
-var ADB_ROSTER_EMAIL_FILTER_DEFAULT = "^[st]";
+var ADB_ROSTER_EMAIL_FILTER_DEFAULT = "^stk";
 var ADB_PROP_ROSTER_EMAIL_FILTER = "ADB_ROSTER_EMAIL_FILTER";
 var ADB_ROSTER_EMAIL_FILTER_ALL = "*";
 

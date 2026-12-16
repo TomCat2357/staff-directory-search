@@ -4,7 +4,7 @@
  * 既にキーがある項目（空の値も含む）は書き換えない。管理者が「プロジェクトの設定」で、どの項目を変えられるかを一覧できるようにするため。
  *
  *   上限と選択肢（limits.gs）       コードの既定値（例: ADB_SEARCH_MAX_ROWS = "50"）
- *   名簿の絞り込み                  "^[st]"（ADB_ROSTER_EMAIL_FILTER。searchEngine.gs）
+ *   名簿の絞り込み                  "^stk"（ADB_ROSTER_EMAIL_FILTER。searchEngine.gs）
  *   シートの参照・アイコン          "none"（ADB_SHARED_SHEET_URL・ADB_SHARED_SHEET_NAME・ADB_ICON_URL。"none" は未設定と同じ）
  *   リセットキーと使用済みの記録    "{}"（ADB_SEARCH_RESET_KEYS・ADB_SEARCH_RESET_USED。searchReset.gs）
  */
